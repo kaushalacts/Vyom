@@ -55,6 +55,7 @@ optimization:
 #     enabled: true
 #     options:
 #       host: "akab-xxxxx.luna.akamaiapis.net"
+#       cp_codes: "123456,234567"
 #     credentials:
 #       client_token_env: "VYOM_AKAMAI_CLIENT_TOKEN"
 #       client_secret_env: "VYOM_AKAMAI_CLIENT_SECRET"

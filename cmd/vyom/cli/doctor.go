@@ -8,13 +8,13 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
 	"github.com/kaushalacts/vyom/internal/provider"
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/storage"
-	"github.com/kaushalacts/vyom/internal/storage/azureblob"
 	"github.com/kaushalacts/vyom/pkg/models"
 )
 
@@ -117,51 +117,30 @@ func checkProvider(ctx context.Context, log *logging.Logger, cfg config.Config, 
 		health.Checks = append(health.Checks, c)
 	}
 
-	// Which secret references must be present depends on the provider (and,
-	// for Azure, on the auth mode: Entra ID needs none).
-	required := p.Credentials.Names()
-	credsOptional := false
-
-	switch {
-	case p.Kind == models.KindStorage && p.Type == models.ProviderAzureBlob:
-		s, err := azureblob.ParseSettings(p)
-		if err != nil {
-			fail(models.ProviderUnconfigured, models.HealthCheck{
-				Name: "azure_settings", Detail: providererr.Summarize(err).Message,
-				Hint: "Fix with: vyom provider remove <id>, then vyom provider add storage azure_blob ... --option account=<name> --option container=<name>",
-			})
-			required = nil
-			break
-		}
-		pass(models.HealthCheck{Name: "azure_settings",
-			Detail: fmt.Sprintf("account=%s container=%s auth=%s", s.Account, s.Container, s.Auth)})
-		switch s.Auth {
-		case azureblob.AuthSharedKey:
-			required = []string{s.AccountKeyEnv}
-		case azureblob.AuthSAS:
-			required = []string{s.SASTokenEnv}
-		case azureblob.AuthEntraID:
-			required, credsOptional = nil, true
-			pass(models.HealthCheck{Name: "credentials_present", Optional: true,
-				Detail: "entra_id: uses AZURE_* env vars, workload/managed identity, or 'az login'"})
-		}
-
-	case p.Kind == models.KindCDN && p.Type == models.ProviderAkamai:
-		if _, ok := p.Options["host"]; !ok {
-			fail(models.ProviderUnconfigured, models.HealthCheck{
-				Name: "akamai_host", Detail: "missing 'host' option",
-				Hint: "Set options.host to your Akamai API hostname (e.g. akab-xxx.luna.akamaiapis.net)",
-			})
-		}
+	// 1. Settings, validated by the connector itself.
+	if err := provider.Validate(p); err != nil {
+		fail(models.ProviderUnconfigured, models.HealthCheck{
+			Name: "settings", Detail: providererr.Summarize(err).Message,
+			Hint: fmt.Sprintf("Re-add the provider with corrected options: vyom provider remove %s, then vyom provider add ...", p.ID),
+		})
+		health.Message = "Configuration incomplete"
+		return health
 	}
+	pass(models.HealthCheck{Name: "settings", Detail: "valid"})
 
-	if !credsOptional && health.Status == models.ProviderConfigured {
-		if len(required) == 0 {
-			fail(models.ProviderMissingCredentials, models.HealthCheck{
-				Name: "credentials_present", Detail: "no credentials configured",
-				Hint: "Add credential environment variable references to the provider",
-			})
-		} else if missing := missingEnv(required); len(missing) > 0 {
+	// 2. The credential environment variables this provider will read.
+	required, noneNeeded, _ := provider.RequiredSecrets(p)
+	switch {
+	case noneNeeded:
+		pass(models.HealthCheck{Name: "credentials_present", Optional: true,
+			Detail: "no secret needed (Microsoft Entra ID: AZURE_* env vars, managed identity, or 'az login')"})
+	case len(required) == 0:
+		fail(models.ProviderMissingCredentials, models.HealthCheck{
+			Name: "credentials_present", Detail: "no credentials configured",
+			Hint: "Add credential environment variable references to the provider",
+		})
+	default:
+		if missing := missingEnv(required); len(missing) > 0 {
 			fail(models.ProviderMissingCredentials, models.HealthCheck{
 				Name: "credentials_present", Detail: fmt.Sprintf("missing env vars: %v", missing),
 				Hint: "Set the environment variables referenced in the provider config",
@@ -170,14 +149,13 @@ func checkProvider(ctx context.Context, log *logging.Logger, cfg config.Config, 
 			pass(models.HealthCheck{Name: "credentials_present", Detail: "all referenced env vars are set"})
 		}
 	}
-
 	if !health.Status.OK() {
 		health.Message = "Configuration incomplete"
 		return health
 	}
 
-	// Connectivity: only for connectors built into this binary.
-	if p.Kind != models.KindStorage || !provider.StorageImplemented(p.Type) {
+	// 3. Connectivity, for connectors built into this binary.
+	if !provider.Implemented(p.Kind, p.Type) {
 		health.Message = "Configuration valid; connector not implemented yet"
 		health.Checks = append(health.Checks, models.HealthCheck{
 			Name: "connectivity", OK: true, Optional: true,
@@ -188,18 +166,7 @@ func checkProvider(ctx context.Context, log *logging.Logger, cfg config.Config, 
 
 	pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
-	err := func() error {
-		sp, err := openStorage(pingCtx, log, cfg, p)
-		if err != nil {
-			return err
-		}
-		defer sp.Close()
-		pinger, ok := sp.(storage.Pinger)
-		if !ok {
-			return nil
-		}
-		return pinger.Ping(pingCtx)
-	}()
+	detail, err := ping(pingCtx, log, cfg, p)
 	if err != nil {
 		sum := providererr.Summarize(err)
 		fail(models.ProviderError, models.HealthCheck{
@@ -208,10 +175,35 @@ func checkProvider(ctx context.Context, log *logging.Logger, cfg config.Config, 
 		health.Message = "Connectivity check failed"
 		return health
 	}
-	pass(models.HealthCheck{Name: "connectivity", Detail: "listed the container successfully"})
+	pass(models.HealthCheck{Name: "connectivity", Detail: detail})
 	health.Status = models.ProviderHealthy
 	health.Message = "Healthy"
 	return health
+}
+
+// ping opens the provider and runs its cheapest read-only check.
+func ping(ctx context.Context, log *logging.Logger, cfg config.Config, p models.ProviderConfig) (string, error) {
+	switch p.Kind {
+	case models.KindStorage:
+		sp, err := openStorage(ctx, log, cfg, p)
+		if err != nil {
+			return "", err
+		}
+		defer sp.Close()
+		if pg, ok := sp.(storage.Pinger); ok {
+			return "listed the container successfully", pg.Ping(ctx)
+		}
+	case models.KindCDN:
+		cp, err := openCDN(ctx, log, cfg, p)
+		if err != nil {
+			return "", err
+		}
+		defer cp.Close()
+		if pg, ok := cp.(cdn.Pinger); ok {
+			return "fetched a report row successfully", pg.Ping(ctx)
+		}
+	}
+	return "connector created (no connectivity check available)", nil
 }
 
 func missingEnv(names []string) []string {

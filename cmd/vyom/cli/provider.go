@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -35,6 +37,7 @@ of environment variables that hold the secrets.`,
 	cmd.AddCommand(newProviderRemoveCmd(log, db))
 	cmd.AddCommand(newProviderShowCmd(log, db))
 	cmd.AddCommand(newProviderObjectsCmd(log, db, cfg))
+	cmd.AddCommand(newProviderTrafficCmd(log, db, cfg))
 	return cmd
 }
 
@@ -305,4 +308,107 @@ func humanBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+func newProviderTrafficCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra.Command {
+	var (
+		from, to string
+		limit    int
+	)
+	cmd := &cobra.Command{
+		Use:   "traffic <id>",
+		Short: "Show per-URL traffic from a CDN provider (read-only)",
+		Long: `Fetch per-URL traffic for a window and print the URLs that served the most
+bytes. Nothing is written to the database.
+
+The window defaults to the last 7 full days (UTC). Dates are YYYY-MM-DD; --to
+is exclusive.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			start, end, err := parseWindow(from, to, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			p, err := db.GetProvider(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			cp, err := openCDN(ctx, log, cfg, *p)
+			if err != nil {
+				return err
+			}
+			defer cp.Close()
+
+			recs, err := cp.FetchTraffic(ctx, start, end)
+			partial := providererr.Is(err, providererr.KindPagination)
+			if err != nil && !partial {
+				return err
+			}
+			sort.Slice(recs, func(i, j int) bool { return recs[i].BytesDelivered > recs[j].BytesDelivered })
+			total := len(recs)
+			if limit > 0 && len(recs) > limit {
+				recs = recs[:limit]
+			}
+
+			if jsonFlag(cmd) {
+				if recs == nil {
+					recs = []models.TrafficRecord{}
+				}
+				if perr := printJSON(recs); perr != nil {
+					return perr
+				}
+			} else {
+				fmt.Fprintf(os.Stderr, "Traffic %s to %s (UTC), %d URLs\n\n",
+					start.Format(time.DateOnly), end.Format(time.DateOnly), total)
+				tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+				fmt.Fprintln(tw, "BYTES\tREQUESTS\tAVG SIZE\tURL")
+				for _, r := range recs {
+					avg := int64(0)
+					if r.Requests > 0 {
+						avg = r.BytesDelivered / r.Requests
+					}
+					fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", humanBytes(r.BytesDelivered), r.Requests, humanBytes(avg), r.URL)
+				}
+				if ferr := tw.Flush(); ferr != nil {
+					return ferr
+				}
+				if limit > 0 && total > limit {
+					fmt.Fprintf(os.Stderr, "(showing top %d by bytes; use --limit 0 for all)\n", limit)
+				}
+			}
+			if partial {
+				fmt.Fprintf(os.Stderr, "\nWarning: %s\n", providererr.Summarize(err).Message)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&from, "from", "", "window start date, YYYY-MM-DD (default: 7 days before --to)")
+	cmd.Flags().StringVar(&to, "to", "", "window end date, exclusive, YYYY-MM-DD (default: today)")
+	cmd.Flags().IntVar(&limit, "limit", 20, "URLs to show (0 = all)")
+	return cmd
+}
+
+// parseWindow resolves --from/--to dates into a UTC window.
+func parseWindow(from, to string, now time.Time) (time.Time, time.Time, error) {
+	end := now.Truncate(24 * time.Hour)
+	if to != "" {
+		t, err := time.Parse(time.DateOnly, to)
+		if err != nil {
+			return time.Time{}, time.Time{}, providererr.Configuration("cli", "window", "--to must be YYYY-MM-DD")
+		}
+		end = t
+	}
+	start := end.AddDate(0, 0, -7)
+	if from != "" {
+		t, err := time.Parse(time.DateOnly, from)
+		if err != nil {
+			return time.Time{}, time.Time{}, providererr.Configuration("cli", "window", "--from must be YYYY-MM-DD")
+		}
+		start = t
+	}
+	if !end.After(start) {
+		return time.Time{}, time.Time{}, providererr.Configuration("cli", "window", "--from must be before --to")
+	}
+	return start, end, nil
 }
