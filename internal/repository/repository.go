@@ -95,6 +95,15 @@ type ProviderRepo interface {
 	DeleteProvider(ctx context.Context, id string) error
 }
 
+// TokenRepo stores API tokens by the hash of their secret.
+type TokenRepo interface {
+	CreateToken(ctx context.Context, t *models.APIToken, hash string) error
+	TokenByHash(ctx context.Context, hash string) (*models.APIToken, error)
+	ListTokens(ctx context.Context) ([]models.APIToken, error)
+	RevokeToken(ctx context.Context, id string, at time.Time) error
+	TouchToken(ctx context.Context, id string, at time.Time) error
+}
+
 // DB is the aggregate interface a scan or API handler uses.
 //
 // It groups all repositories so that a handler can receive one value instead of
@@ -108,6 +117,7 @@ type DB interface {
 	OptimizationRepo
 	PolicyRepo
 	ProviderRepo
+	TokenRepo
 
 	// Tx runs fn inside a transaction. The transaction is committed if fn
 	// returns nil, rolled back otherwise. Nested calls are not supported in

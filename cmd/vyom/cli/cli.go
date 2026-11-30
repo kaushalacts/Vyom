@@ -57,6 +57,7 @@ Quick start:
 	root.AddCommand(newPolicyCmd(log, db))
 	root.AddCommand(newCorrelateCmd(log, db, cfg))
 	root.AddCommand(newCalibrateCmd(db))
+	root.AddCommand(newTokenCmd(db))
 	root.AddCommand(newScanCmd(log, db, cfg))
 	root.AddCommand(newReportCmd(log, db, cfg))
 	root.AddCommand(newOptimizeCmd(log, db, cfg))

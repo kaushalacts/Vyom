@@ -58,40 +58,8 @@ func newProviderAddCmd(log *logging.Logger, db repository.DB) *cobra.Command {
 			kind = args[0]
 			providerType = args[1]
 
-			if kind != "cdn" && kind != "storage" {
-				return providererr.Configuration("cli", "provider add", "kind must be 'cdn' or 'storage'")
-			}
-
-			var kindEnum models.ProviderKind
-			if kind == "cdn" {
-				kindEnum = models.KindCDN
-			} else {
-				kindEnum = models.KindStorage
-			}
-
-			typeEnum := models.ProviderType(providerType)
-			if !typeEnum.Valid() {
-				return providererr.Configuration("cli", "provider add", fmt.Sprintf("unknown provider type %q", providerType))
-			}
-			if typeEnum.Kind() != kindEnum {
-				return providererr.Configuration("cli", "provider add",
-					fmt.Sprintf("type %s is not a %s provider", providerType, kind))
-			}
-
-			opts := parseKeyValues(options)
-			creds := parseSecretRefs(credentials)
-
-			p := models.ProviderConfig{
-				Kind:        kindEnum,
-				Type:        typeEnum,
-				Name:        name,
-				Enabled:     true,
-				Options:     opts,
-				Credentials: creds,
-				Status:      models.ProviderUnconfigured,
-			}
-
-			if err := provider.Validate(p); err != nil {
+			p, err := provider.NewConfig(kind, providerType, name, parseKeyValues(options), parseSecretRefs(credentials))
+			if err != nil {
 				return err
 			}
 
@@ -396,27 +364,9 @@ func parseWindow(from, to string, now time.Time) (time.Time, time.Time, error) {
 
 // parseWindowDays is parseWindow with a configurable default length.
 func parseWindowDays(from, to string, now time.Time, days int) (time.Time, time.Time, error) {
-	if days <= 0 {
-		days = 7
+	w, err := models.ParseDateWindow(from, to, now, days)
+	if err != nil {
+		return time.Time{}, time.Time{}, providererr.Configuration("cli", "window", err.Error())
 	}
-	end := now.Truncate(24 * time.Hour)
-	if to != "" {
-		t, err := time.Parse(time.DateOnly, to)
-		if err != nil {
-			return time.Time{}, time.Time{}, providererr.Configuration("cli", "window", "--to must be YYYY-MM-DD")
-		}
-		end = t
-	}
-	start := end.AddDate(0, 0, -days)
-	if from != "" {
-		t, err := time.Parse(time.DateOnly, from)
-		if err != nil {
-			return time.Time{}, time.Time{}, providererr.Configuration("cli", "window", "--from must be YYYY-MM-DD")
-		}
-		start = t
-	}
-	if !end.After(start) {
-		return time.Time{}, time.Time{}, providererr.Configuration("cli", "window", "--from must be before --to")
-	}
-	return start, end, nil
+	return w.Start, w.End, nil
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/cdn/akamai"
@@ -97,9 +98,43 @@ func NewStorage(ctx context.Context, opts storage.FactoryOptions) (storage.Provi
 	return factory(ctx, opts)
 }
 
+// NewConfig builds and validates a provider configuration from user input,
+// the same way for the CLI and the API.
+func NewConfig(kind, typ, name string, options map[string]string, creds models.SecretRefs) (models.ProviderConfig, error) {
+	fail := func(msg string) (models.ProviderConfig, error) {
+		return models.ProviderConfig{}, providererr.Configuration("provider", "NewConfig", msg)
+	}
+	k := models.ProviderKind(kind)
+	if k != models.KindCDN && k != models.KindStorage {
+		return fail("kind must be \"cdn\" or \"storage\"")
+	}
+	t := models.ProviderType(typ)
+	if !t.Valid() {
+		return fail(fmt.Sprintf("unknown provider type %q", typ))
+	}
+	if t.Kind() != k && t != models.ProviderMock {
+		return fail(fmt.Sprintf("type %s is not a %s provider", typ, kind))
+	}
+	if strings.TrimSpace(name) == "" {
+		return fail("a provider name is required")
+	}
+	if options == nil {
+		options = map[string]string{}
+	}
+	cfg := models.ProviderConfig{Kind: k, Type: t, Name: strings.TrimSpace(name), Enabled: true,
+		Options: options, Credentials: creds, Status: models.ProviderUnconfigured}
+	if err := Validate(cfg); err != nil {
+		return models.ProviderConfig{}, err
+	}
+	return cfg, nil
+}
+
 // Validate checks a provider configuration without network access or secret
 // values. Types without a connector in this binary are not checked here.
 func Validate(cfg models.ProviderConfig) error {
+	if err := cfg.Credentials.Validate(); err != nil {
+		return providererr.Configuration(string(cfg.Type), "Validate", err.Error())
+	}
 	switch {
 	case cfg.Kind == models.KindStorage && cfg.Type == models.ProviderAzureBlob:
 		_, err := azureblob.ParseSettings(cfg)

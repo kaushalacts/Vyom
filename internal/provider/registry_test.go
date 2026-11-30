@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/kaushalacts/vyom/internal/cdn"
@@ -85,5 +86,20 @@ func TestRequiredSecrets(t *testing.T) {
 		Credentials: models.SecretRefs{ClientTokenEnv: "T", ClientSecretEnv: "S", AccessTokenEnv: "A"}}
 	if names, none, err := RequiredSecrets(ak); err != nil || none || len(names) != 3 {
 		t.Errorf("akamai: %v %v %v", names, none, err)
+	}
+}
+
+func TestValidateRejectsSecretValues(t *testing.T) {
+	cfg := models.ProviderConfig{Kind: models.KindStorage, Type: models.ProviderAzureBlob,
+		Options: map[string]string{"account": "acct01", "container": "images"}}
+	for _, bad := range []string{"ZmFrZS1rZXk+/w==", "akab-abc-123", "sv=2024&sig=x", "lowercase_name", "1STARTS_WITH_DIGIT"} {
+		cfg.Credentials = models.SecretRefs{AccountKeyEnv: bad}
+		if err := Validate(cfg); !providererr.Is(err, providererr.KindConfiguration) || !strings.Contains(err.Error(), "NAME of an environment variable") {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+	cfg.Credentials = models.SecretRefs{AccountKeyEnv: "VYOM_AZURE_KEY_2"}
+	if err := Validate(cfg); err != nil {
+		t.Errorf("valid name rejected: %v", err)
 	}
 }
