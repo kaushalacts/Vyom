@@ -81,14 +81,14 @@ type VideoPolicy struct {
 // refuses to print monetary figures rather than inventing them.
 type PricingConfig struct {
 	// Currency is an ISO-4217 code, for example "USD".
-	Currency string `json:"currency,omitempty"`
+	Currency string `yaml:"currency" json:"currency,omitempty"`
 	// UnitPricePerGB is the price of one decimal GB (10^9 bytes).
-	UnitPricePerGB float64 `json:"bandwidth_per_gb,omitempty"`
+	UnitPricePerGB float64 `yaml:"bandwidth_per_gb" json:"bandwidth_per_gb,omitempty"`
 	// StoragePerGBMonth optionally prices object storage for the
 	// optimization opportunities (storing optimized copies).
-	StoragePerGBMonth float64 `json:"storage_per_gb_month,omitempty"`
+	StoragePerGBMonth float64 `yaml:"storage_per_gb_month" json:"storage_per_gb_month,omitempty"`
 	// PerRequest optionally prices requests.
-	PerRequest float64 `json:"per_request,omitempty"`
+	PerRequest float64 `yaml:"per_request" json:"per_request,omitempty"`
 }
 
 // Configured reports whether any price was supplied.

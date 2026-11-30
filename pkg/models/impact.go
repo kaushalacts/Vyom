@@ -47,6 +47,14 @@ type AssetImpact struct {
 	ScanID string `json:"scan_id,omitempty"`
 }
 
+// ClassSummary aggregates one scan's impacts of one class.
+type ClassSummary struct {
+	Class            ImpactClass `json:"class"`
+	Assets           int64       `json:"assets"`
+	CurrentBytes     int64       `json:"current_bytes"`
+	PotentialSavings int64       `json:"potential_savings"`
+}
+
 // ImpactClass is Vyom's severity vocabulary for an asset.
 //
 // Vyom deliberately avoids the word "waste" in technical output: an asset is

@@ -70,9 +70,9 @@ func (d *DB) ListScans(ctx context.Context, p models.PageRequest) (*models.ScanP
 		return nil, providererr.Wrap(err, "sqlite", "ListScans:count", providererr.KindInternal)
 	}
 
-	orderBy := "started_at DESC"
-	if p.Sort != "" {
-		orderBy = p.Sort + " " + string(p.Order)
+	order, err := orderBy(p, []string{"started_at", "finished_at", "status"}, "started_at DESC")
+	if err != nil {
+		return nil, err
 	}
 	rows, err := d.q.QueryContext(ctx, fmt.Sprintf(`
 		SELECT id, status, current_stage, progress_pct, window_start, window_end,
@@ -81,7 +81,7 @@ func (d *DB) ListScans(ctx context.Context, p models.PageRequest) (*models.ScanP
 		FROM scans
 		ORDER BY %s
 		LIMIT ? OFFSET ?
-	`, orderBy), p.Limit, p.Offset)
+	`, order), p.Limit, p.Offset)
 	if err != nil {
 		return nil, providererr.Wrap(err, "sqlite", "ListScans:query", providererr.KindInternal)
 	}
@@ -110,15 +110,28 @@ func (d *DB) LatestScan(ctx context.Context) (*models.ScanJob, error) {
 	return scanScanJob(row)
 }
 
+func (d *DB) LatestReportableScan(ctx context.Context) (*models.ScanJob, error) {
+	row := d.q.QueryRowContext(ctx, `
+		SELECT id, status, current_stage, progress_pct, window_start, window_end,
+			cdn_provider, storage_provider, policy_name, counts_json, warnings_json,
+			error, source, started_at, finished_at
+		FROM scans
+		WHERE status IN ('completed', 'partial')
+		ORDER BY started_at DESC, id DESC
+		LIMIT 1
+	`)
+	return scanScanJob(row)
+}
+
 func scanScanJob(scanner interface {
 	Scan(dest ...any) error
 }) (*models.ScanJob, error) {
 	var s models.ScanJob
-	var countsJSON, warningsJSON, startedAt string
+	var countsJSON, warningsJSON, startedAt, windowStart, windowEnd string
 	var finishedAt sql.NullString
 	err := scanner.Scan(
 		&s.ID, &s.Status, &s.CurrentStage, &s.ProgressPct,
-		&s.Window.Start, &s.Window.End, &s.CDNProvider, &s.StorageProvider,
+		&windowStart, &windowEnd, &s.CDNProvider, &s.StorageProvider,
 		&s.PolicyName, &countsJSON, &warningsJSON, &s.Error, &s.Source,
 		&startedAt, &finishedAt,
 	)
@@ -131,6 +144,8 @@ func scanScanJob(scanner interface {
 	_ = json.Unmarshal([]byte(countsJSON), &s.Counts)
 	_ = json.Unmarshal([]byte(warningsJSON), &s.Warnings)
 	s.StartedAt, _ = time.Parse(time.RFC3339, startedAt)
+	s.Window.Start, _ = time.Parse(time.RFC3339, windowStart)
+	s.Window.End, _ = time.Parse(time.RFC3339, windowEnd)
 	if finishedAt.Valid && finishedAt.String != "" {
 		t, _ := time.Parse(time.RFC3339, finishedAt.String)
 		s.FinishedAt = &t

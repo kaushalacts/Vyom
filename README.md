@@ -113,12 +113,17 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] Akamai connector (`internal/cdn/akamai`): per-URL edge bytes and hits from the Reporting API, EdgeGrid-signed
 - [x] `vyom doctor` connectivity check for Akamai; `vyom provider traffic <id>` shows top URLs by bytes
 
-### Milestone 4 (Current)
+### Milestone 4
 - [x] Correlation engine (`internal/correlate`): maps CDN URLs to storage objects with rules, direct matching, and per-host mappings learned from the data
 - [x] `vyom correlate` previews coverage, learned mappings (as paste-ready rules), top assets and unmatched URLs
 
+### Milestone 5 (Current)
+- [x] `vyom scan` runs the full pipeline and saves assets and impacts per scan (completed, partial, failed or cancelled)
+- [x] Image dimensions read from the first 64 KiB of the top-traffic images, so savings include resizing
+- [x] Impact scoring with policy decisions and plain-language reasons; `vyom report` as text, JSON or CSV, with optional cost estimates
+- [x] REST API serves real results (`/api/v1/impacts`, `/assets`, `/scans`), scoped to the latest completed scan
+
 ### Planned Milestones
-- **M5:** Impact analysis & reports
 - **M6:** Image optimization (libvips)
 - **M7:** Quality validation (SSIM, PSNR)
 - **M8:** REST API completion
@@ -153,11 +158,11 @@ go build -o vyom ./cmd/vyom
   --credential access_token_env=VYOM_AKAMAI_ACCESS_TOKEN
 ./vyom provider traffic <provider-id> --from 2026-11-01 --to 2026-11-29
 
-# Run a scan (when providers are implemented)
-# ./vyom scan --from 2026-09-01 --to 2026-09-30
+# Run a scan (providers from --cdn/--storage or providers.* in vyom.yaml)
+./vyom scan --cdn <cdn-id> --storage <storage-id> --from 2026-11-01 --to 2026-11-29
 
-# View report
-# ./vyom report --format json
+# View the results
+./vyom report                       # text; --format json | csv; --scan <id>
 
 # Simulate optimization
 # ./vyom optimize --dry-run
@@ -271,6 +276,29 @@ correlation:
     - hosts: ["eu.example.com"]
       storage: prv_eu_storage_id
 ```
+
+## Scans and reports
+
+`vyom scan` runs the whole pipeline and saves the result:
+
+1. Fetch per-URL CDN traffic for the window.
+2. Stream the storage inventory, keeping only objects whose file name appears in traffic.
+3. Correlate URLs to objects (see [Correlation](#correlation)).
+4. Read image dimensions with a ranged read of the first 64 KiB (1 MiB retry for large EXIF
+   blocks) of the images carrying 99% of the traffic. Nothing is downloaded in full;
+   `--no-probe` skips this.
+5. Evaluate each asset against the policy and score its impact. Only assets the policy would
+   optimize get projected savings; others are still ranked by traffic, with the reason they were
+   left alone. When dimensions are unknown, savings cover re-encoding only, never an assumed resize.
+6. Save assets and impacts in one transaction.
+
+A scan is recorded even when it fails or is cancelled (Ctrl-C). If the CDN reports only the top
+URLs, the scan is marked **partial**. Warnings flag unmatched traffic, learned mappings to
+review, and images whose dimensions could not be read.
+
+`vyom report` shows traffic, matched share, projected savings, opportunity classes and the top
+assets. `--format csv` is safe to open in a spreadsheet (formula-like cells are neutralized).
+With `pricing.bandwidth_per_gb` set in `vyom.yaml`, it also estimates the value of the savings.
 
 ## Configuration
 

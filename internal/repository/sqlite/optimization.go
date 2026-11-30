@@ -92,36 +92,32 @@ func (d *DB) AppendManifest(ctx context.Context, entries []models.ManifestEntry)
 	if len(entries) == 0 {
 		return nil
 	}
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return providererr.Wrap(err, "sqlite", "AppendManifest:begin", providererr.KindInternal)
-	}
-	stmt, err := tx.PrepareContext(ctx, `
+	return d.inTx(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO manifest_entries (id, job_id, asset, original_size, optimized_size,
 			original_format, optimized_format, ssim, psnr, original_key, optimized_key,
 			original_hash, optimized_hash, requests, bytes_delivered, estimated_savings_bytes,
 			timestamp, operation, status, dry_run, reason)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
-	if err != nil {
-		_ = tx.Rollback()
-		return providererr.Wrap(err, "sqlite", "AppendManifest:prepare", providererr.KindInternal)
-	}
-	defer stmt.Close()
-
-	for _, e := range entries {
-		id := models.NewID(models.PrefixOptimizationResult)
-		_, err := stmt.ExecContext(ctx, id, e.JobID, e.Asset, e.OriginalSize, e.OptimizedSize,
-			e.OriginalFormat, e.OptimizedFormat, e.SSIM, e.PSNR, e.OriginalKey,
-			e.OptimizedKey, e.OriginalHash, e.OptimizedHash, e.Requests, e.BytesDelivered,
-			e.EstimatedSavingsBytes, e.Timestamp.UTC().Format(time.RFC3339), e.Operation,
-			e.Status, e.DryRun, e.Reason)
 		if err != nil {
-			_ = tx.Rollback()
-			return providererr.Wrap(err, "sqlite", "AppendManifest:exec", providererr.KindInternal)
+			return providererr.Wrap(err, "sqlite", "AppendManifest:prepare", providererr.KindInternal)
 		}
-	}
-	return tx.Commit()
+		defer stmt.Close()
+
+		for _, e := range entries {
+			id := models.NewID(models.PrefixOptimizationResult)
+			_, err := stmt.ExecContext(ctx, id, e.JobID, e.Asset, e.OriginalSize, e.OptimizedSize,
+				e.OriginalFormat, e.OptimizedFormat, e.SSIM, e.PSNR, e.OriginalKey,
+				e.OptimizedKey, e.OriginalHash, e.OptimizedHash, e.Requests, e.BytesDelivered,
+				e.EstimatedSavingsBytes, e.Timestamp.UTC().Format(time.RFC3339), e.Operation,
+				e.Status, e.DryRun, e.Reason)
+			if err != nil {
+				return providererr.Wrap(err, "sqlite", "AppendManifest:exec", providererr.KindInternal)
+			}
+		}
+		return nil
+	})
 }
 
 func (d *DB) GetManifest(ctx context.Context, jobID string) ([]models.ManifestEntry, error) {

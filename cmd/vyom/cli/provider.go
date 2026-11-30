@@ -391,6 +391,14 @@ is exclusive.`,
 
 // parseWindow resolves --from/--to dates into a UTC window.
 func parseWindow(from, to string, now time.Time) (time.Time, time.Time, error) {
+	return parseWindowDays(from, to, now, 7)
+}
+
+// parseWindowDays is parseWindow with a configurable default length.
+func parseWindowDays(from, to string, now time.Time, days int) (time.Time, time.Time, error) {
+	if days <= 0 {
+		days = 7
+	}
 	end := now.Truncate(24 * time.Hour)
 	if to != "" {
 		t, err := time.Parse(time.DateOnly, to)
@@ -399,7 +407,7 @@ func parseWindow(from, to string, now time.Time) (time.Time, time.Time, error) {
 		}
 		end = t
 	}
-	start := end.AddDate(0, 0, -7)
+	start := end.AddDate(0, 0, -days)
 	if from != "" {
 		t, err := time.Parse(time.DateOnly, from)
 		if err != nil {

@@ -17,11 +17,8 @@ func (d *DB) UpsertObjectBatch(ctx context.Context, objs []models.ObjectMetadata
 	if len(objs) == 0 {
 		return nil
 	}
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return providererr.Wrap(err, "sqlite", "UpsertObjects:begin", providererr.KindInternal)
-	}
-	stmt, err := tx.PrepareContext(ctx, `
+	return d.inTx(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO objects (id, key, url, size_bytes, content_type, last_modified, etag,
 			blob_type, storage_class, provider, container, scan_id, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -36,24 +33,23 @@ func (d *DB) UpsertObjectBatch(ctx context.Context, objs []models.ObjectMetadata
 			scan_id = excluded.scan_id,
 			updated_at = excluded.updated_at
 	`)
-	if err != nil {
-		_ = tx.Rollback()
-		return providererr.Wrap(err, "sqlite", "UpsertObjects:prepare", providererr.KindInternal)
-	}
-	defer stmt.Close()
-
-	now := time.Now().UTC().Format(time.RFC3339)
-	for _, o := range objs {
-		id := models.NewID(models.PrefixObject)
-		_, err := stmt.ExecContext(ctx, id, o.Key, o.URL, o.SizeBytes, o.ContentType,
-			o.LastModified.UTC().Format(time.RFC3339), o.ETag, o.BlobType,
-			o.StorageClass, o.Provider, o.Container, o.ScanID, now, now)
 		if err != nil {
-			_ = tx.Rollback()
-			return providererr.Wrap(err, "sqlite", "UpsertObjects:exec", providererr.KindInternal)
+			return providererr.Wrap(err, "sqlite", "UpsertObjects:prepare", providererr.KindInternal)
 		}
-	}
-	return tx.Commit()
+		defer stmt.Close()
+
+		now := time.Now().UTC().Format(time.RFC3339)
+		for _, o := range objs {
+			id := models.NewID(models.PrefixObject)
+			_, err := stmt.ExecContext(ctx, id, o.Key, o.URL, o.SizeBytes, o.ContentType,
+				o.LastModified.UTC().Format(time.RFC3339), o.ETag, o.BlobType,
+				o.StorageClass, o.Provider, o.Container, o.ScanID, now, now)
+			if err != nil {
+				return providererr.Wrap(err, "sqlite", "UpsertObjects:exec", providererr.KindInternal)
+			}
+		}
+		return nil
+	})
 }
 
 func (d *DB) GetObject(ctx context.Context, key string) (*models.ObjectMetadata, error) {

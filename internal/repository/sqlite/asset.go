@@ -53,6 +53,22 @@ func (d *DB) UpsertAsset(ctx context.Context, a *models.Asset) error {
 	return nil
 }
 
+// assetSorts are the columns ListAssets may sort by.
+var assetSorts = []string{"bytes_delivered", "requests", "size_bytes", "last_seen", "url", "storage_key"}
+
+// UpsertAssetBatch writes assets in one transaction, assigning IDs in place.
+func (d *DB) UpsertAssetBatch(ctx context.Context, assets []models.Asset) error {
+	return d.inTx(ctx, func(tx *sql.Tx) error {
+		td := &DB{q: tx}
+		for i := range assets {
+			if err := td.UpsertAsset(ctx, &assets[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (d *DB) GetAsset(ctx context.Context, id string) (*models.Asset, error) {
 	row := d.q.QueryRowContext(ctx, `
 		SELECT id, url, storage_key, storage_provider, cdn_provider, content_type, format,
@@ -72,9 +88,9 @@ func (d *DB) ListAssets(ctx context.Context, f models.AssetFilter, p models.Page
 		return nil, providererr.Wrap(err, "sqlite", "ListAssets:count", providererr.KindInternal)
 	}
 
-	orderBy := "bytes_delivered DESC"
-	if p.Sort != "" {
-		orderBy = p.Sort + " " + string(p.Order)
+	order, err := orderBy(p, assetSorts, "bytes_delivered DESC")
+	if err != nil {
+		return nil, err
 	}
 	query := fmt.Sprintf(`
 		SELECT id, url, storage_key, storage_provider, cdn_provider, content_type, format,
@@ -83,7 +99,7 @@ func (d *DB) ListAssets(ctx context.Context, f models.AssetFilter, p models.Page
 		FROM assets %s
 		ORDER BY %s
 		LIMIT ? OFFSET ?
-	`, where, orderBy)
+	`, where, order)
 	args = append(args, p.Limit, p.Offset)
 
 	rows, err := d.q.QueryContext(ctx, query, args...)
@@ -203,7 +219,7 @@ func buildAssetWhere(f models.AssetFilter) (string, []any) {
 	}
 	where := ""
 	if len(clauses) > 0 {
-		where = "WHERE " + strings.Join(clauses, " AND ")
+		where = " WHERE " + strings.Join(clauses, " AND ")
 	}
 	return where, args
 }
