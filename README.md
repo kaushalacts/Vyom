@@ -104,13 +104,16 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] REST API skeleton (`/api/v1/health`, `/version`, assets, impacts, scans, optimizations, policies, providers)
 - [x] Docker support
 
-### Milestone 2 (Current)
+### Milestone 2
 - [x] Azure Blob Storage connector (`internal/storage/azureblob`): streaming listing, metadata, size-capped downloads
 - [x] Auth via account key, SAS token, or Microsoft Entra ID (`az login`, managed identity, workload identity)
 - [x] `vyom doctor` connectivity check; `vyom provider objects <id>` to browse a container
 
+### Milestone 3 (Current)
+- [x] Akamai connector (`internal/cdn/akamai`): per-URL edge bytes and hits from the Reporting API, EdgeGrid-signed
+- [x] `vyom doctor` connectivity check for Akamai; `vyom provider traffic <id>` shows top URLs by bytes
+
 ### Planned Milestones
-- **M3:** Akamai connector
 - **M4:** Correlation engine
 - **M5:** Impact analysis & reports
 - **M6:** Image optimization (libvips)
@@ -139,8 +142,13 @@ go build -o vyom ./cmd/vyom
 ./vyom doctor                       # verifies it can list the container
 ./vyom provider objects <provider-id>
 
-# Akamai (when implemented in M3)
-# ./vyom provider add cdn akamai --name prod --option host=<host> --credential client_token_env=VYOM_AKAMAI_CLIENT_TOKEN ...
+# Add an Akamai CDN provider (see "Akamai" below)
+./vyom provider add cdn akamai --name prod \
+  --option host=<akab-xxxx.luna.akamaiapis.net> --option cp_codes=<cp-code>[,<cp-code>...] \
+  --credential client_token_env=VYOM_AKAMAI_CLIENT_TOKEN \
+  --credential client_secret_env=VYOM_AKAMAI_CLIENT_SECRET \
+  --credential access_token_env=VYOM_AKAMAI_ACCESS_TOKEN
+./vyom provider traffic <provider-id> --from 2026-11-01 --to 2026-11-29
 
 # Run a scan (when providers are implemented)
 # ./vyom scan --from 2026-09-01 --to 2026-09-30
@@ -190,6 +198,30 @@ export VYOM_AZURE_KEY='<base64 key>'
 ```
 
 Tokens and keys are never stored or logged; error messages are redacted before they are printed.
+
+## Akamai
+
+Vyom reads per-URL traffic from the Reporting API's URL reports
+(`urlbytes-by-url` and `urlhits-by-url`, v1). These are the only Akamai reports with a
+URL dimension; the newer v2 traffic reports aggregate by CP code or hostname.
+
+**Prerequisites**
+- An EdgeGrid API client with **READ** access to the **Reporting API** (Akamai Control Center → Identity & Access → API clients). Its `.edgerc` gives you `host`, `client_token`, `client_secret` and `access_token`.
+- The **Basic Traffic Reports** product on the account.
+- The CP codes that serve your media.
+
+| Option | Required | Meaning |
+|---|---|---|
+| `host` | yes | API hostname from `.edgerc`; must be `*.akamaiapis.net` |
+| `cp_codes` | yes | Comma-separated CP codes to report on |
+| `account_switch_key` | no | For partner or multi-account API clients |
+| `url_scheme` | no | Scheme added to reported URLs (Akamai returns `host/path`); default `https` |
+| `row_limit` | no | Max URLs per report, 1–25000 (default 25000) |
+
+**Limits to know**
+- URL reports return at most the **top 25,000 URLs** per window. When a window hits that cap, Vyom keeps what it got and marks the result partial; use shorter windows or split CP codes across providers.
+- Data is kept for **92 days**, at day granularity.
+- The API allows 120 requests per minute per account; Vyom retries 429 and 5xx responses with backoff.
 
 ## Configuration
 

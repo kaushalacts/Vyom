@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/storage"
 	"github.com/kaushalacts/vyom/pkg/models"
@@ -45,5 +46,44 @@ func TestValidate(t *testing.T) {
 		Options: map[string]string{"account": "Bad_Name", "container": "images"}}
 	if err := Validate(bad); !providererr.Is(err, providererr.KindConfiguration) {
 		t.Errorf("err = %v, want configuration", err)
+	}
+}
+
+func TestNewCDN(t *testing.T) {
+	ctx := context.Background()
+	ak := models.ProviderConfig{
+		Kind: models.KindCDN, Type: models.ProviderAkamai, Name: "ak",
+		Options:     map[string]string{"host": "akab-x.luna.akamaiapis.net", "cp_codes": "123"},
+		Credentials: models.SecretRefs{ClientTokenEnv: "T", ClientSecretEnv: "S", AccessTokenEnv: "A"},
+	}
+	p, err := NewCDN(ctx, cdn.FactoryOptions{Config: ak, Resolver: MapResolver{"T": "t", "S": "s", "A": "a"}})
+	if err != nil || p.Name() != "akamai" {
+		t.Fatalf("akamai: %v", err)
+	}
+	cf := models.ProviderConfig{Kind: models.KindCDN, Type: models.ProviderCloudflare}
+	if _, err := NewCDN(ctx, cdn.FactoryOptions{Config: cf}); !providererr.Is(err, providererr.KindUnsupported) {
+		t.Errorf("cloudflare: err = %v, want unsupported", err)
+	}
+	if !Implemented(models.KindCDN, models.ProviderAkamai) || Implemented(models.KindCDN, models.ProviderFastly) {
+		t.Error("Implemented is wrong for CDN")
+	}
+}
+
+func TestRequiredSecrets(t *testing.T) {
+	azure := func(creds models.SecretRefs) models.ProviderConfig {
+		return models.ProviderConfig{Kind: models.KindStorage, Type: models.ProviderAzureBlob,
+			Options: map[string]string{"account": "acct01", "container": "images"}, Credentials: creds}
+	}
+	if names, none, err := RequiredSecrets(azure(models.SecretRefs{})); err != nil || !none || len(names) != 0 {
+		t.Errorf("entra: %v %v %v", names, none, err)
+	}
+	if names, _, _ := RequiredSecrets(azure(models.SecretRefs{SASTokenEnv: "SAS"})); len(names) != 1 || names[0] != "SAS" {
+		t.Errorf("sas: %v", names)
+	}
+	ak := models.ProviderConfig{Kind: models.KindCDN, Type: models.ProviderAkamai,
+		Options:     map[string]string{"host": "akab-x.luna.akamaiapis.net", "cp_codes": "1"},
+		Credentials: models.SecretRefs{ClientTokenEnv: "T", ClientSecretEnv: "S", AccessTokenEnv: "A"}}
+	if names, none, err := RequiredSecrets(ak); err != nil || none || len(names) != 3 {
+		t.Errorf("akamai: %v %v %v", names, none, err)
 	}
 }

@@ -52,6 +52,13 @@ type Provider interface {
 	io.Closer
 }
 
+// Pinger is implemented by providers that can verify credentials and API
+// access cheaply. `vyom doctor` uses it; it must be read-only and cost no
+// more than a minimal report request.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
 // Granularity describes the reporting granularity a provider supports.
 type Granularity string
 
