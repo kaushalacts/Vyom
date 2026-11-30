@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/kaushalacts/vyom/internal/auth"
@@ -149,6 +150,11 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		p := &principal{}
 		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		next.ServeHTTP(ww, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+		route := ""
+		if rc := chi.RouteContext(r.Context()); rc != nil {
+			route = rc.RoutePattern()
+		}
+		s.mx.ObserveHTTP(r.Method, route, ww.Status(), time.Since(start))
 		s.log.Info("http request", "method", r.Method, "path", r.URL.Path, "status", ww.Status(),
 			"duration_ms", time.Since(start).Milliseconds(), "token", p.id,
 			"request_id", middleware.GetReqID(r.Context()))

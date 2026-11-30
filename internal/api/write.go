@@ -80,7 +80,7 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, launched, err := start(s.jobs, "scan", func(ctx context.Context, created func(*models.ScanJob)) error {
+	job, launched, err := start(s.jobs, "scan", "scan", func(ctx context.Context, created func(*models.ScanJob)) error {
 		defer cp.Close()
 		defer closeStores(stores)
 		_, _, err := scan.Run(ctx, scan.Deps{
@@ -156,7 +156,7 @@ func (s *Server) startOptimization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, launched, err := start(s.jobs, "optimize job", func(ctx context.Context, created func(*models.OptimizationJob)) error {
+	job, launched, err := start(s.jobs, "optimize job", "optimize", func(ctx context.Context, created func(*models.OptimizationJob)) error {
 		defer opt.Close()
 		defer closeStores(stores)
 		_, _, err := optimize.Run(ctx, optimize.Deps{
@@ -197,7 +197,7 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 		Job      *models.OptimizationJob `json:"job"`
 		Rollback optimize.RollbackResult `json:"rollback"`
 	}
-	res, launched, err := start(s.jobs, "optimize job", func(ctx context.Context, created func(result)) error {
+	res, launched, err := start(s.jobs, "optimize job", "rollback", func(ctx context.Context, created func(result)) error {
 		defer closeStores(stores)
 		j, rr, err := optimize.Rollback(ctx, optimize.Deps{DB: s.db, Storage: stores}, job.ID)
 		if err == nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
+	"github.com/kaushalacts/vyom/internal/metrics"
 	"github.com/kaushalacts/vyom/internal/optimizer"
 	"github.com/kaushalacts/vyom/internal/optimizer/imgopt"
 	"github.com/kaushalacts/vyom/internal/providererr"
@@ -55,10 +56,13 @@ Requests need an API token: create one with 'vyom token create'. With
 server.auth: none (only allowed on a loopback host), reads are open and writes
 still need a token.
 
+Prometheus metrics are at /metrics (a token with the read scope).
+
 Scans and optimize jobs started over the API run in the background; stopping
 the server cancels them and records them as cancelled.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			srvAPI := api.New(api.Options{DB: db, Log: log, Config: cfg, Opener: cliOpener{log: log, cfg: cfg}, Dashboard: web.Handler()})
+			srvAPI := api.New(api.Options{DB: db, Log: log, Config: cfg, Opener: cliOpener{log: log, cfg: cfg}, Dashboard: web.Handler(),
+				Metrics: metrics.New(db)})
 			addr := net.JoinHostPort(cfg.Server.Host, strconv.Itoa(cfg.Server.Port))
 			srv := &http.Server{
 				Addr:              addr,

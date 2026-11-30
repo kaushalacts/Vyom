@@ -22,6 +22,7 @@ import (
 	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
+	"github.com/kaushalacts/vyom/internal/metrics"
 	"github.com/kaushalacts/vyom/internal/optimizer"
 	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/storage"
@@ -48,6 +49,9 @@ type Options struct {
 	Now    func() time.Time
 	// Dashboard, when set, is served at / and /static/.
 	Dashboard http.Handler
+	// Metrics, when set, records request and job metrics and is served at
+	// /metrics (read scope).
+	Metrics *metrics.Metrics
 }
 
 // Server is the HTTP API.
@@ -59,6 +63,7 @@ type Server struct {
 	now    func() time.Time
 	jobs   *jobs
 	dash   http.Handler
+	mx     *metrics.Metrics
 	// openAuth grants read access without a token (server.auth: none).
 	openAuth bool
 }
@@ -73,7 +78,7 @@ func New(o Options) *Server {
 	}
 	return &Server{
 		db: o.DB, log: o.Log, cfg: o.Config, opener: o.Opener, now: o.Now,
-		jobs: newJobs(), openAuth: o.Config.Server.Auth == "none", dash: o.Dashboard,
+		jobs: newJobs(o.Metrics), openAuth: o.Config.Server.Auth == "none", dash: o.Dashboard, mx: o.Metrics,
 	}
 }
 
@@ -95,6 +100,9 @@ func (s *Server) Handler() http.Handler {
 		r.Handle("/", s.dash)
 		r.Handle("/index.html", s.dash)
 		r.Handle("/static/*", s.dash)
+	}
+	if s.mx != nil {
+		r.With(s.authenticate, require(models.ScopeRead)).Get("/metrics", s.mx.Handler().ServeHTTP)
 	}
 	r.Get("/api/v1/health", s.health)
 	r.Get("/api/v1/version", s.versionInfo)
