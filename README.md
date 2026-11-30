@@ -117,15 +117,19 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] Correlation engine (`internal/correlate`): maps CDN URLs to storage objects with rules, direct matching, and per-host mappings learned from the data
 - [x] `vyom correlate` previews coverage, learned mappings (as paste-ready rules), top assets and unmatched URLs
 
-### Milestone 5 (Current)
+### Milestone 5
 - [x] `vyom scan` runs the full pipeline and saves assets and impacts per scan (completed, partial, failed or cancelled)
 - [x] Image dimensions read from the first 64 KiB of the top-traffic images, so savings include resizing
 - [x] Impact scoring with policy decisions and plain-language reasons; `vyom report` as text, JSON or CSV, with optional cost estimates
 - [x] REST API serves real results (`/api/v1/impacts`, `/assets`, `/scans`), scoped to the latest completed scan
 
+### Milestone 6 (Current)
+- [x] Pure-Go optimizer (`internal/optimizer/imgopt`): JPEG/PNG/WebP in, WebP/JPEG/PNG out, EXIF orientation, resize to policy caps; WebP via libwebp transpiled to Go (no cgo)
+- [x] Quality gate on every candidate: SSIM and PSNR against the resized original, plus minimum size reduction
+- [x] `vyom optimize` (dry run by default), `--apply` writes new copies with create-only writes; manifest per job; `vyom optimize rollback` deletes only unchanged copies
+
 ### Planned Milestones
-- **M6:** Image optimization (libvips)
-- **M7:** Quality validation (SSIM, PSNR)
+- **M7:** Quality calibration (per-format ratios from measured results, perceptual metrics)
 - **M8:** REST API completion
 - **M9:** Dashboard (React + TypeScript)
 - **M10:** Docker Compose, Prometheus metrics
@@ -164,8 +168,10 @@ go build -o vyom ./cmd/vyom
 # View the results
 ./vyom report                       # text; --format json | csv; --scan <id>
 
-# Simulate optimization
-# ./vyom optimize --dry-run
+# Measure what optimization would achieve (writes nothing), then write copies
+./vyom optimize                     # dry run: download, encode, measure
+./vyom optimize --apply             # asks for confirmation; --yes in scripts
+./vyom optimize rollback <job-id>   # delete the copies a job wrote
 ```
 
 ## Azure Blob Storage
@@ -299,6 +305,38 @@ review, and images whose dimensions could not be read.
 `vyom report` shows traffic, matched share, projected savings, opportunity classes and the top
 assets. `--format csv` is safe to open in a spreadsheet (formula-like cells are neutralized).
 With `pricing.bandwidth_per_gb` set in `vyom.yaml`, it also estimates the value of the savings.
+
+## Optimization
+
+`vyom optimize` takes the highest-priority opportunities from a scan (default: the latest)
+and, for each one:
+
+1. Checks that the blob still has the ETag the scan saw; a changed blob is skipped.
+2. Downloads it, applies the JPEG EXIF orientation, resizes to the policy's caps (never
+   upscaling) and encodes to the policy's target format (WebP by default).
+3. Decodes the result and compares it with the original at the output size: **SSIM** (luma,
+   8x8 windows) and **PSNR** (RGB), flattened onto white. The candidate is rejected if either
+   is below the policy minimum, or if it saves less than `min_reduction_percent`.
+4. With `--apply`, writes it as a **new object** (`products/hero.jpg` -> `products/hero.webp`,
+   see `optimization.output_key_template`). Writes are create-only at the storage service,
+   so an existing object, including the original, is never replaced.
+
+Every outcome is recorded in a manifest (`vyom optimize show <job>`, `vyom optimize list`) with
+sizes, hashes, metrics and the ETag of each written copy. `vyom optimize rollback <job>` deletes
+a copy only if that ETag still matches, so a copy someone changed afterwards is kept.
+
+The job reports **measured** results: object sizes before and after, and the traffic the scan
+window would have used had the CDN served the copies. Serving the copies (for example by
+content negotiation on `Accept: image/webp` at the CDN) is a CDN configuration step that Vyom
+does not change.
+
+Writing needs a credential that can create and delete blobs: SAS permissions `c`, `w` and `d`,
+or the **Storage Blob Data Contributor** role. Scans keep working with read-only credentials.
+
+The encoder is pure Go: WebP uses libwebp transpiled to Go
+([gen2brain/webp](https://github.com/gen2brain/webp)), so builds need no cgo. If a system
+libwebp is installed it is used for speed; build with `-tags nodynamic` to always use the
+built-in encoder. Metadata (EXIF, ICC profiles) is not copied to the optimized image.
 
 ## Configuration
 

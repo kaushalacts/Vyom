@@ -203,3 +203,11 @@ func orderBy(p models.PageRequest, allowed []string, def string) (string, error)
 	}
 	return p.Sort + " " + dir, nil
 }
+
+// nullString stores "" as NULL, for optional foreign keys.
+func nullString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

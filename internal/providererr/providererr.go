@@ -52,6 +52,9 @@ const (
 	KindCorrelation Kind = "correlation"
 	// KindOptimization: an image could not be encoded or failed a quality gate.
 	KindOptimization Kind = "optimization"
+	// KindConflict: the target already exists, or changed since it was read
+	// (HTTP 409/412). Vyom never overwrites, so this means "left alone".
+	KindConflict Kind = "conflict"
 	// KindCancelled: the caller's context was cancelled.
 	KindCancelled Kind = "cancelled"
 	// KindInternal: a bug in Vyom.
@@ -71,6 +74,8 @@ func KindFromStatus(status int) Kind {
 		return KindTimeout
 	case status == http.StatusTooManyRequests:
 		return KindRateLimited
+	case status == http.StatusConflict || status == http.StatusPreconditionFailed:
+		return KindConflict
 	case status >= 500:
 		return KindUnavailable
 	case status >= 400:
@@ -86,7 +91,7 @@ func AllKinds() []Kind {
 		KindConfiguration, KindAuthentication, KindAuthorization, KindNotFound,
 		KindRateLimited, KindUnavailable, KindTimeout, KindMalformedResponse,
 		KindPagination, KindUnsupported, KindCorrelation, KindOptimization,
-		KindCancelled, KindInternal,
+		KindConflict, KindCancelled, KindInternal,
 	}
 }
 
@@ -494,6 +499,8 @@ func Hint(kind Kind) string {
 		return "review the correlation rules for the CDN base URL and storage key prefixes"
 	case KindOptimization:
 		return "inspect the source object; it may be truncated, corrupt, or of an unsupported format"
+	case KindConflict:
+		return "the object already exists or changed since Vyom read it; Vyom never overwrites, so it was left as is"
 	case KindCancelled:
 		return "the operation was cancelled, usually by Ctrl-C or a shutdown"
 	default:

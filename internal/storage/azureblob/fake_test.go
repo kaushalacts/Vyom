@@ -3,6 +3,7 @@ package azureblob
 import (
 	"encoding/xml"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -20,6 +21,8 @@ type fakeBlob struct {
 	tier        string
 	directory   bool // HNS directory placeholder
 	modified    time.Time
+	etag        string // without quotes; assigned by put
+	metadata    map[string]string
 }
 
 // fakeServer implements the subset of the Azure Blob REST API the connector
@@ -33,6 +36,7 @@ type fakeServer struct {
 	sasSig    string // when set, requests must carry sig=<sasSig>
 
 	mu       sync.Mutex
+	version  int
 	blobs    map[string]fakeBlob
 	requests []*http.Request
 	srv      *httptest.Server
@@ -54,6 +58,8 @@ func (f *fakeServer) put(name string, b fakeBlob) {
 	if b.modified.IsZero() {
 		b.modified = time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
 	}
+	f.version++
+	b.etag = fmt.Sprintf("0x8DFAKE%04d", f.version)
 	f.blobs[name] = b
 }
 
@@ -97,9 +103,26 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if blobName != "" && r.Method == http.MethodPut {
+		f.upload(w, r, blobName)
+		return
+	}
+
 	f.mu.Lock()
 	b, found := f.blobs[blobName]
 	f.mu.Unlock()
+
+	if found && r.Method == http.MethodDelete {
+		if m := r.Header.Get("If-Match"); m != "" && m != `"`+b.etag+`"` {
+			f.azError(w, http.StatusPreconditionFailed, "ConditionNotMet")
+			return
+		}
+		f.mu.Lock()
+		delete(f.blobs, blobName)
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
 	if !found {
 		if r.Method == http.MethodHead {
 			// HEAD responses carry no body; Azure puts the code in a header.
@@ -114,7 +137,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", b.contentType)
 	h.Set("Last-Modified", b.modified.Format(http.TimeFormat))
-	h.Set("ETag", `"0x8DFAKE`+strconv.Itoa(len(b.data))+`"`)
+	h.Set("ETag", `"`+b.etag+`"`)
 	h.Set("x-ms-blob-type", "BlockBlob")
 	if b.tier != "" {
 		h.Set("x-ms-access-tier", b.tier)
@@ -149,6 +172,40 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		f.azError(w, http.StatusMethodNotAllowed, "UnsupportedHttpVerb")
 	}
+}
+
+// upload implements Put Blob, honouring If-None-Match: * like Azure.
+func (f *fakeServer) upload(w http.ResponseWriter, r *http.Request, name string) {
+	body, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	_, exists := f.blobs[name]
+	f.mu.Unlock()
+	if exists && r.Header.Get("If-None-Match") == "*" {
+		f.azError(w, http.StatusConflict, "BlobAlreadyExists")
+		return
+	}
+	meta := map[string]string{}
+	for k, v := range r.Header {
+		if strings.HasPrefix(strings.ToLower(k), "x-ms-meta-") {
+			meta[strings.ToLower(strings.TrimPrefix(strings.ToLower(k), "x-ms-meta-"))] = v[0]
+		}
+	}
+	f.mu.Lock()
+	f.version++
+	b := fakeBlob{data: body, contentType: r.Header.Get("x-ms-blob-content-type"), metadata: meta,
+		modified: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC), etag: fmt.Sprintf("0x8DFAKE%04d", f.version)}
+	f.blobs[name] = b
+	f.mu.Unlock()
+	w.Header().Set("ETag", `"`+b.etag+`"`)
+	w.Header().Set("Last-Modified", b.modified.Format(http.TimeFormat))
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (f *fakeServer) get(name string) (fakeBlob, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b, ok := f.blobs[name]
+	return b, ok
 }
 
 type xmlEnumeration struct {
@@ -195,7 +252,7 @@ func (f *fakeServer) list(w http.ResponseWriter, prefix, marker, maxStr string) 
 		b := f.blobs[n]
 		props := xmlProperties{
 			LastModified:  b.modified.Format(http.TimeFormat),
-			Etag:          "0x8DFAKE" + strconv.Itoa(len(b.data)),
+			Etag:          b.etag,
 			ContentLength: len(b.data),
 			ContentType:   b.contentType,
 			BlobType:      "BlockBlob",

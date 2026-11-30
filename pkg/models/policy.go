@@ -164,6 +164,15 @@ type ManifestEntry struct {
 	// OriginalKey and OptimizedKey are the storage keys involved.
 	OriginalKey  string `json:"original_key,omitempty"`
 	OptimizedKey string `json:"optimized_key,omitempty"`
+	// AssetID and StorageProvider locate the asset; OptimizedETag is the copy's
+	// ETag when written, so rollback deletes it only if it is unchanged.
+	AssetID         string `json:"asset_id,omitempty"`
+	StorageProvider string `json:"storage_provider,omitempty"`
+	OptimizedETag   string `json:"optimized_etag,omitempty"`
+	ContentType     string `json:"content_type,omitempty"`
+	// EncodedWidth and EncodedHeight are the output dimensions.
+	EncodedWidth  int `json:"encoded_width,omitempty"`
+	EncodedHeight int `json:"encoded_height,omitempty"`
 	// OriginalHash and OptimizedHash are SHA-256 hex digests.
 	OriginalHash  string `json:"original_hash,omitempty"`
 	OptimizedHash string `json:"optimized_hash,omitempty"`
