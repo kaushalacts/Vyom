@@ -1,12 +1,26 @@
-# Vyom
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/vyom-logo-dark.svg">
+    <img src="docs/brand/vyom-logo-light.svg" alt="Vyom: CDN media observability" width="420">
+  </picture>
+</p>
 
-[![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go)](https://go.dev/)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
+<p align="center">
+  <a href="https://github.com/kaushalacts/Vyom/actions/workflows/ci.yml"><img src="https://github.com/kaushalacts/Vyom/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/kaushalacts/Vyom/actions/workflows/secret-scan.yml"><img src="https://github.com/kaushalacts/Vyom/actions/workflows/secret-scan.yml/badge.svg?branch=main" alt="Secret scan"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go" alt="Go 1.27+"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
+</p>
 
 **Vyom** (व्योम — sky, space, vast expanse) is an open-source CDN media observability and optimization platform.
 
 > **Tagline:** "Find the media assets consuming your CDN bandwidth."
+
+<p align="center">
+  <img src="docs/images/dashboard-overview.png" alt="Vyom dashboard overview: 6.36 TB projected savings out of 6.80 TB of media traffic, savings by impact class, and the top assets by priority" width="900">
+  <br>
+  <sub>The built-in dashboard (<code>vyom serve</code>), shown with demo data.</sub>
+</p>
 
 ## The Problem
 
@@ -490,6 +504,8 @@ vyom/
 
 ## Dashboard
 
+![Vyom dashboard overview](docs/images/dashboard-overview.png)
+
 `vyom serve` also serves a dashboard at `http://127.0.0.1:8080/`. Sign in under **Settings**
 with a token (`vyom token create --name dashboard --scope read`); actions appear only when the
 token's scope allows them (`scan` to start scans and dry runs, `apply` to write copies and roll
@@ -541,6 +557,18 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
   anything that looks like a secret value is refused.
 - **`server.auth: none`** opens reads without a token for local use; writes still need a
   token, and it is refused unless `server.host` is a loopback address.
+
+## Brand
+
+Vyom · व्योम: one mark, two scripts. The English **V** hangs from the Devanagari headline
+(शिरोरेखा, *shirorekha*), the line every Devanagari letter hangs from, just as व does, under a
+**bindu** (बिन्दु): a star in the sky, the vantage point. One stroke of the V is heavy (an image
+as delivered today) and one is light (the same image, optimized). The wordmark pairs **Vyom**
+with **व्योम**.
+
+Files are in [`docs/brand/`](docs/brand/): `vyom-mark.svg` (64 px tile), `vyom-favicon.svg`
+(heavier strokes for 16 px), and `vyom-logo-light.svg` / `vyom-logo-dark.svg` (lockups). The
+tile blue is `#257de0` (`#338ced` on dark), the dashboard's accent color.
 
 ## Security
 
