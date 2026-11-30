@@ -65,7 +65,7 @@ jobs:
               -X github.com/kaushalacts/vyom/internal/version.Commit=${GITHUB_SHA} \
               -X github.com/kaushalacts/vyom/internal/version.Date=${date}" \
             -o "dist/$name/$bin" ./cmd/vyom
-          cp README.md configs/vyom.example.yaml "dist/$name/"
+          cp LICENSE README.md configs/vyom.example.yaml "dist/$name/"
           cd dist
           if [ "$GOOS" = windows ]; then zip -qr "$name.zip" "$name"; else tar -czf "$name.tar.gz" "$name"; fi
           rm -rf "$name"

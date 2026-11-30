@@ -34,6 +34,7 @@ LABEL org.opencontainers.image.title="Vyom" \
       org.opencontainers.image.source="https://github.com/kaushalacts/Vyom" \
       org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /out/vyom /vyom
+COPY LICENSE /LICENSE
 COPY --from=build --chown=65532:65532 /out/data /data
 WORKDIR /data
 # The database lives on the /data volume. The server must listen on all
