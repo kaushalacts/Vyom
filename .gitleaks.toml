@@ -1,0 +1,19 @@
+# Secret scanning configuration for gitleaks (https://github.com/gitleaks/gitleaks).
+# Runs in CI (.github/workflows/secret-scan.yml); locally: gitleaks git -v .
+title = "vyom"
+
+[extend]
+useDefault = true
+
+# Fake credentials used by the provider tests, allowed by exact value only, so
+# any other key, in any file including tests, still fails the scan.
+# (A path condition is deliberately not used: in gitleaks 8.30 a global
+# allowlist with paths + regexes skips every matching path.)
+#   ZmFrZS1hY2NvdW50... = base64("fake-account-key-for-tests-only")
+#   c2VjcmV0LWNsaWVu... = base64("secret-client-secret-value")
+[[allowlists]]
+description = "Known fake test credentials"
+regexes = [
+  '''^ZmFrZS1hY2NvdW50LWtleS1mb3ItdGVzdHMtb25seQ==$''',
+  '''^c2VjcmV0LWNsaWVudC1zZWNyZXQtdmFsdWU=$''',
+]
