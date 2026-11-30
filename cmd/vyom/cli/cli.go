@@ -34,6 +34,8 @@ Quick start:
 		Version: version.Get().Version,
 		// Disable Cobra's default completion command; we provide our own.
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
+		// A failing command should print its error, not the usage text.
+		SilenceUsage: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			// Ensure DB is migrated before any command runs.
 			return db.Migrate(cmd.Context())
@@ -51,7 +53,7 @@ Quick start:
 	root.AddCommand(newDoctorCmd(log, db, cfg))
 	root.AddCommand(newMigrateCmd(log, db))
 	root.AddCommand(newConfigCmd(log, cfg))
-	root.AddCommand(newProviderCmd(log, db))
+	root.AddCommand(newProviderCmd(log, db, cfg))
 	root.AddCommand(newPolicyCmd(log, db))
 	root.AddCommand(newScanCmd(log, db, cfg))
 	root.AddCommand(newReportCmd(log, db, cfg))

@@ -104,8 +104,12 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] REST API skeleton (`/api/v1/health`, `/version`, assets, impacts, scans, optimizations, policies, providers)
 - [x] Docker support
 
+### Milestone 2 (Current)
+- [x] Azure Blob Storage connector (`internal/storage/azureblob`): streaming listing, metadata, size-capped downloads
+- [x] Auth via account key, SAS token, or Microsoft Entra ID (`az login`, managed identity, workload identity)
+- [x] `vyom doctor` connectivity check; `vyom provider objects <id>` to browse a container
+
 ### Planned Milestones
-- **M2:** Azure Blob connector
 - **M3:** Akamai connector
 - **M4:** Correlation engine
 - **M5:** Impact analysis & reports
@@ -129,9 +133,14 @@ go build -o vyom ./cmd/vyom
 # Check configuration
 ./vyom doctor
 
-# Add providers (when implemented in M2/M3)
-# ./vyom provider add cdn akamai --name prod --host <host> --client-token-env VYOM_AKAMAI_CLIENT_TOKEN ...
-# ./vyom provider add storage azure_blob --name prod --account <account> --container <container> ...
+# Add an Azure Blob storage provider (see "Azure Blob Storage" below for auth options)
+./vyom provider add storage azure_blob --name prod \
+  --option account=<account> --option container=<container>
+./vyom doctor                       # verifies it can list the container
+./vyom provider objects <provider-id>
+
+# Akamai (when implemented in M3)
+# ./vyom provider add cdn akamai --name prod --option host=<host> --credential client_token_env=VYOM_AKAMAI_CLIENT_TOKEN ...
 
 # Run a scan (when providers are implemented)
 # ./vyom scan --from 2026-09-01 --to 2026-09-30
@@ -142,6 +151,45 @@ go build -o vyom ./cmd/vyom
 # Simulate optimization
 # ./vyom optimize --dry-run
 ```
+
+## Azure Blob Storage
+
+The connector is read-only. It needs permission to **list** the container and **read** blobs.
+
+| Option | Required | Meaning |
+|---|---|---|
+| `account` | yes | Storage account name |
+| `container` | yes | Blob container name |
+| `prefix` | no | Only inventory blobs under this prefix, e.g. `images/` |
+| `endpoint` | no | Service URL override (sovereign clouds, Azurite). `http` is accepted only for localhost |
+| `public_base_url` | no | Base for object URLs, e.g. your CDN origin. Defaults to the container URL |
+| `auth` | no | `shared_key`, `sas` or `entra_id`; inferred from the credential you set |
+| `page_size` | no | Listing page size, 1–5000 (default 5000) |
+
+**Authentication** (pick one):
+
+```bash
+# Microsoft Entra ID (recommended): no secret stored anywhere in Vyom.
+# Uses AZURE_CLIENT_ID/AZURE_TENANT_ID/AZURE_CLIENT_SECRET, workload or managed identity, or `az login`.
+# The identity needs the "Storage Blob Data Reader" role.
+./vyom provider add storage azure_blob --name prod --option account=myacct --option container=images
+
+# SAS token (needs r + l permissions on the container)
+export VYOM_AZURE_SAS='sv=...&sp=rl&sig=...'
+./vyom provider add storage azure_blob --name prod --option account=myacct --option container=images \
+  --credential sas_token_env=VYOM_AZURE_SAS
+
+# Storage account key
+export VYOM_AZURE_KEY='<base64 key>'
+./vyom provider add storage azure_blob --name prod --option account=myacct --option container=images \
+  --credential account_key_env=VYOM_AZURE_KEY
+
+# Local emulator (Azurite)
+./vyom provider add storage azure_blob --name local --option account=devstoreaccount1 --option container=media \
+  --option endpoint=http://127.0.0.1:10000/devstoreaccount1 --credential account_key_env=AZURITE_KEY
+```
+
+Tokens and keys are never stored or logged; error messages are redacted before they are printed.
 
 ## Configuration
 

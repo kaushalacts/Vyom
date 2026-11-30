@@ -46,6 +46,25 @@ type Provider interface {
 	io.Closer
 }
 
+// Walker is implemented by providers that can stream a listing.
+//
+// ListObjects has to return the whole listing as a slice, which is fine for a
+// few thousand blobs but not for a container with millions. Walk hands each
+// object to fn as its page arrives, so memory stays bounded by one page.
+// Callers should prefer Walk when a provider implements it.
+type Walker interface {
+	// Walk calls fn for every object, in the provider's listing order. If fn
+	// returns an error, Walk stops and returns that error unchanged.
+	Walk(ctx context.Context, fn func(models.ObjectMetadata) error) error
+}
+
+// Pinger is implemented by providers that can verify connectivity and
+// permissions cheaply. `vyom doctor` uses it; it must be read-only and must
+// not be billed as more than a single list or metadata request.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
 // DownloadOptions bounds a download.
 type DownloadOptions struct {
 	// MaxDownloadSize rejects objects larger than this many bytes. Zero means
