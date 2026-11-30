@@ -6,6 +6,7 @@ docs
 !README.md
 vyom
 dist/
+demo/
 **/*.db
 **/*.db-*
 **/vyom.yaml

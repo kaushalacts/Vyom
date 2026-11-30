@@ -43,3 +43,6 @@ Thumbs.db
 
 # Prometheus scrape token (created with vyom token create)
 deploy/prometheus/vyom-token
+
+# Offline demo workspace (demo/run.sh)
+/demo/.work/
