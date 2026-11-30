@@ -114,7 +114,7 @@ func ComputeImpact(a models.Asset, projectedSize int64, p models.OptimizationPol
 	// like this, and it is why Vyom's projections are conservative.
 	scale := 1.0
 	if ok && a.SizeBytes > 0 && est > 0 {
-		scale = clamp(float64(est)/float64(a.SizeBytes), 0.05, 1.0)
+		scale = clamp(float64(est)/float64(a.SizeBytes), minSizeRatio, 1.0)
 	}
 	imp.ProjectedBytes = int64(math.Round(float64(a.BytesDelivered) * scale))
 	imp.PotentialSavings = a.BytesDelivered - imp.ProjectedBytes
@@ -247,7 +247,7 @@ func TotalsOf(assets []models.Asset) CorpusTotals {
 	var savings int64
 	for _, a := range assets {
 		if est, ok := EstimateEncodedSize(a, Default().Images); ok && a.SizeBytes > 0 {
-			scale := clamp(float64(est)/float64(a.SizeBytes), 0.05, 1.0)
+			scale := clamp(float64(est)/float64(a.SizeBytes), minSizeRatio, 1.0)
 			savings += a.BytesDelivered - int64(math.Round(float64(a.BytesDelivered)*scale))
 		}
 	}
@@ -267,7 +267,7 @@ func TotalsOfWithPolicy(assets []models.Asset, p models.OptimizationPolicy) Corp
 	var savings int64
 	for _, a := range assets {
 		if est, ok := EstimateEncodedSize(a, p.Images); ok && a.SizeBytes > 0 {
-			scale := clamp(float64(est)/float64(a.SizeBytes), 0.05, 1.0)
+			scale := clamp(float64(est)/float64(a.SizeBytes), minSizeRatio, 1.0)
 			savings += a.BytesDelivered - int64(math.Round(float64(a.BytesDelivered)*scale))
 		}
 	}
@@ -310,6 +310,11 @@ func lessImpact(a, b models.AssetImpact) bool {
 	}
 	return a.URL < b.URL
 }
+
+// minSizeRatio is the smallest optimized/original size ratio Vyom accepts.
+// Measured encodes reach 2-5% for large photos resized to the policy caps,
+// so the floor only guards against corrupt inputs, not real results.
+const minSizeRatio = 0.01
 
 func clamp(v, lo, hi float64) float64 {
 	if v < lo {

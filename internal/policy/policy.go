@@ -263,6 +263,11 @@ func (d Decision) Opportunity() bool { return d.Action == ActionOptimize }
 // verdicts use thresholds; whether the asset matters is decided later by
 // ComputeImpact, which needs the whole corpus.
 func Evaluate(p models.OptimizationPolicy, a models.Asset) Decision {
+	return EvaluateWith(p, a, nil)
+}
+
+// EvaluateWith is Evaluate using the given ratios for size projections.
+func EvaluateWith(p models.OptimizationPolicy, a models.Asset, r Ratios) Decision {
 	d := Decision{Action: ActionIgnore, TargetFormat: p.Images.TargetFormat}
 	img := p.Images
 
@@ -334,7 +339,7 @@ func Evaluate(p models.OptimizationPolicy, a models.Asset) Decision {
 
 	// Estimate the outcome for reporting. This is explicitly an estimate; the
 	// optimizer replaces it with measured numbers when it actually encodes.
-	if est, ok := EstimateEncodedSize(a, img); ok {
+	if est, ok := EstimateEncodedSizeWith(a, img, r); ok {
 		d.EstimatedOptimizedSize = est
 		if a.SizeBytes > 0 {
 			d.EstimatedReductionPercent = float64(a.SizeBytes-est) / float64(a.SizeBytes) * 100
@@ -415,24 +420,66 @@ var ratioTable = map[models.MediaFormat]float64{
 // dimensions are unknown while a resize is required. Callers must treat an
 // unknown estimate as "no projection", never as zero savings.
 func EstimateEncodedSize(a models.Asset, img models.ImagePolicy) (int64, bool) {
+	return EstimateEncodedSizeWith(a, img, nil)
+}
+
+// RatioKey identifies a source -> target format conversion.
+type RatioKey struct {
+	From, To models.MediaFormat
+}
+
+// Ratios overrides the built-in format ratios, typically with values
+// calibrated from measured encodes (see internal/calibrate). A ratio is the
+// encoded/original size at quality 80 with no resizing.
+type Ratios map[RatioKey]float64
+
+// TargetFormat resolves the format an image policy encodes a source to.
+func TargetFormat(img models.ImagePolicy, from models.MediaFormat) models.MediaFormat {
+	if t := normalizeTarget(img.TargetFormat); t != "" {
+		return models.MediaFormat(t)
+	}
+	return from
+}
+
+// DefaultRatio is the built-in ratio for a conversion.
+func DefaultRatio(from models.MediaFormat) (float64, bool) {
+	r, ok := ratioTable[from]
+	return r, ok
+}
+
+// Ratio returns the ratio for a conversion: calibrated when r has it, the
+// built-in default otherwise.
+func (r Ratios) Ratio(from, to models.MediaFormat) (ratio float64, calibrated, ok bool) {
+	if v, found := r[RatioKey{from, to}]; found && v > 0 {
+		return v, true, true
+	}
+	v, found := ratioTable[from]
+	return v, false, found
+}
+
+// QualityFactor scales a ratio from the quality-80 reference to quality q.
+// It is clamped so that an unusual setting cannot produce an absurd
+// projection: quality 1 is roughly 0.28x, quality 100 roughly 2.5x.
+func QualityFactor(q int) float64 {
+	if q <= 0 {
+		q = 80
+	}
+	f := math.Exp(0.045 * float64(q-80))
+	return math.Max(0.25, math.Min(3.5, f))
+}
+
+// EstimateEncodedSizeWith is EstimateEncodedSize using the given ratios.
+func EstimateEncodedSizeWith(a models.Asset, img models.ImagePolicy, r Ratios) (int64, bool) {
 	if a.SizeBytes <= 0 {
 		return 0, false
 	}
-	ratio, known := ratioTable[models.MediaFormat(a.Format)]
+	from := models.MediaFormat(a.Format)
+	ratio, _, known := r.Ratio(from, TargetFormat(img, from))
 	if !known {
 		return 0, false
 	}
 
-	quality := img.Quality
-	if quality <= 0 {
-		quality = 80
-	}
-	qualityFactor := math.Exp(0.045 * float64(quality-80))
-	// Clamp so that an unusual quality setting cannot produce an absurd
-	// projection: quality 1 is roughly 0.28x, quality 100 roughly 3.2x.
-	qualityFactor = math.Max(0.25, math.Min(3.5, qualityFactor))
-
-	factor := ratio * qualityFactor
+	factor := ratio * QualityFactor(img.Quality)
 	area, areaKnown := resizeAreaFactor(a, img)
 	if !areaKnown {
 		// A resize is required but the dimensions are unknown. The projected

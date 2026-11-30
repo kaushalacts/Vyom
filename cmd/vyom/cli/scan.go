@@ -29,6 +29,7 @@ func newScanCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra
 		from, to   string
 		policyName string
 		noProbe    bool
+		noCal      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "scan",
@@ -100,7 +101,7 @@ days (UTC). Ctrl-C stops the scan and records it as cancelled.`,
 			quiet := jsonFlag(cmd)
 			job, out, runErr := scan.Run(ctx, scan.Deps{
 				DB: db, CDN: cp, CDNID: cdnCfg.ID, Storage: stores, Correlator: corr,
-				Policy: pol, Weights: policy.DefaultWeights(), SkipProbe: noProbe,
+				Policy: pol, Weights: policy.DefaultWeights(), SkipProbe: noProbe, NoCalibration: noCal,
 				Log: transport.Slog(log), Source: "cli",
 				Progress: func(_ models.ScanStage, msg string) {
 					if !quiet {
@@ -127,6 +128,7 @@ days (UTC). Ctrl-C stops the scan and records it as cancelled.`,
 	cmd.Flags().StringVar(&to, "to", "", "window end date, exclusive, YYYY-MM-DD (default: today)")
 	cmd.Flags().StringVar(&policyName, "policy", "", "optimization policy name (default: policy.name)")
 	cmd.Flags().BoolVar(&noProbe, "no-probe", false, "do not read image headers; savings then exclude resizing")
+	cmd.Flags().BoolVar(&noCal, "no-calibration", false, "use built-in format ratios only, ignoring earlier optimize measurements")
 	return cmd
 }
 
@@ -166,6 +168,10 @@ func printScanSummary(job *models.ScanJob, out *scan.Outcome) {
 	}
 	fmt.Fprintf(os.Stderr, "  Savings:    %s projected across %d opportunities\n",
 		policy.FormatBytes(c.PotentialSavings), c.Opportunities)
+	if c.MeasuredAssets > 0 || c.CalibratedPairs > 0 {
+		fmt.Fprintf(os.Stderr, "  Basis:      %d measured assets; %d calibrated format conversion(s) from %d encodes\n",
+			c.MeasuredAssets, c.CalibratedPairs, c.CalibrationSamples)
+	}
 	for _, w := range job.Warnings {
 		fmt.Fprintf(os.Stderr, "  Warning:    %s\n", w)
 	}

@@ -84,7 +84,7 @@ func TestBuildAndRender(t *testing.T) {
 	for _, want := range []string{
 		scan.ID, "2026-11-01 to 2026-11-16 (15 days", "Projected savings    4.10 TB",
 		"Estimated value      USD 41.00", "1 asset (critical 1)", "hero.jpg", "4000x3000",
-		"2 URL mapping(s) were learned", "not measurements",
+		"2 URL mapping(s) were learned", "built-in format ratios",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("text report missing %q:\n%s", want, out)

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kaushalacts/vyom/internal/calibrate"
 	"github.com/kaushalacts/vyom/internal/policy"
 	"github.com/kaushalacts/vyom/pkg/models"
 )
@@ -117,4 +118,55 @@ func contains(ss []string, s string) bool {
 		}
 	}
 	return false
+}
+
+func TestCalibratedAndMeasuredProjections(t *testing.T) {
+	p := policy.Default()
+	mk := func(key, etag string) models.Asset {
+		a := asset(key, "jpeg", 900_000, 900_000*1_000_000, 1_000_000, 4000, 3000)
+		a.StorageProvider, a.ETag = "s", etag
+		return a
+	}
+	assets := []models.Asset{mk("default.jpg", "e1"), mk("measured.jpg", "e2"), mk("rejected.jpg", "e3"), mk("stale.jpg", "e4")}
+
+	base := Analyze(assets, p, policy.DefaultWeights())
+	cal := &calibrate.Calibration{
+		Ratios: policy.Ratios{{From: "jpeg", To: "webp"}: 0.20}, // smaller than the 0.35 default
+		Measured: map[calibrate.Key]calibrate.Measurement{
+			{StorageProvider: "s", StorageKey: "measured.jpg", ETag: "e2"}: {JobID: "opt_9", Target: "webp", Quality: 80,
+				OriginalSize: 900_000, OptimizedSize: 27_000, SSIM: 0.991},
+			{StorageProvider: "s", StorageKey: "rejected.jpg", ETag: "e3"}: {JobID: "opt_9", Target: "webp", Quality: 80,
+				OriginalSize: 900_000, OptimizedSize: 50_000, Rejected: true, Reason: "SSIM 0.91 below minimum 0.95"},
+			// Measured at another quality: not comparable, so the estimate is used.
+			{StorageProvider: "s", StorageKey: "stale.jpg", ETag: "e4"}: {Target: "webp", Quality: 60, OptimizedSize: 1},
+		},
+	}
+	r := AnalyzeWith(assets, p, policy.DefaultWeights(), Options{Calibration: cal})
+
+	def0, def1 := find(t, base, "default.jpg"), find(t, r, "default.jpg")
+	if def1.EstimatedOptimizedSize >= def0.EstimatedOptimizedSize || !contains(def1.Reasons, noteCalibrated) {
+		t.Errorf("calibrated estimate %d should be below default %d: %v", def1.EstimatedOptimizedSize, def0.EstimatedOptimizedSize, def1.Reasons)
+	}
+
+	m := find(t, r, "measured.jpg")
+	if m.EstimatedOptimizedSize != 27_000 || m.ProjectedBytes != 27_000_000_000 {
+		t.Errorf("measured: est %d, projected %d; want 27000 and 3%% of traffic", m.EstimatedOptimizedSize, m.ProjectedBytes)
+	}
+	if !strings.Contains(strings.Join(m.Reasons, "|"), "measured by optimize job opt_9") {
+		t.Errorf("measured reasons = %v", m.Reasons)
+	}
+
+	rej := find(t, r, "rejected.jpg")
+	if rej.PotentialSavings != 0 || !strings.Contains(rej.Reasons[0], "failed the quality gate (SSIM 0.91") {
+		t.Errorf("rejected = %+v", rej)
+	}
+
+	stale := find(t, r, "stale.jpg")
+	if stale.EstimatedOptimizedSize != def1.EstimatedOptimizedSize {
+		t.Errorf("measurement at another quality must be ignored: %d vs %d", stale.EstimatedOptimizedSize, def1.EstimatedOptimizedSize)
+	}
+
+	if r.Summary.Measured != 2 || r.Summary.Calibrated != 2 {
+		t.Errorf("summary measured=%d calibrated=%d, want 2/2", r.Summary.Measured, r.Summary.Calibrated)
+	}
 }

@@ -263,6 +263,7 @@ func (r *runner) process(ctx context.Context, imp models.AssetImpact) models.Man
 	e.SSIM, e.PSNR = res.SSIM, res.PSNR
 	e.OriginalHash, e.OptimizedHash = res.OriginalHash, res.OptimizedHash
 	e.EncodedWidth, e.EncodedHeight, e.ContentType = res.EncodedWidth, res.EncodedHeight, out.ContentType
+	e.OriginalWidth, e.OriginalHeight, e.Quality, e.OriginalETag = res.Width, res.Height, res.Quality, meta.ETag
 
 	// 2. Quality gate.
 	if res.Rejected {

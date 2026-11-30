@@ -98,8 +98,9 @@ func (d *DB) AppendManifest(ctx context.Context, entries []models.ManifestEntry)
 			original_format, optimized_format, ssim, psnr, original_key, optimized_key,
 			original_hash, optimized_hash, requests, bytes_delivered, estimated_savings_bytes,
 			timestamp, operation, status, dry_run, reason, storage_provider, optimized_etag,
-			asset_id, encoded_width, encoded_height, content_type)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			asset_id, encoded_width, encoded_height, content_type,
+			original_width, original_height, quality, original_etag)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 		if err != nil {
 			return providererr.Wrap(err, "sqlite", "AppendManifest:prepare", providererr.KindInternal)
@@ -113,7 +114,8 @@ func (d *DB) AppendManifest(ctx context.Context, entries []models.ManifestEntry)
 				e.OptimizedKey, e.OriginalHash, e.OptimizedHash, e.Requests, e.BytesDelivered,
 				e.EstimatedSavingsBytes, e.Timestamp.UTC().Format(time.RFC3339), e.Operation,
 				e.Status, e.DryRun, e.Reason, e.StorageProvider, e.OptimizedETag,
-				e.AssetID, e.EncodedWidth, e.EncodedHeight, e.ContentType)
+				e.AssetID, e.EncodedWidth, e.EncodedHeight, e.ContentType,
+				e.OriginalWidth, e.OriginalHeight, e.Quality, e.OriginalETag)
 			if err != nil {
 				return providererr.Wrap(err, "sqlite", "AppendManifest:exec", providererr.KindInternal)
 			}
@@ -122,16 +124,29 @@ func (d *DB) AppendManifest(ctx context.Context, entries []models.ManifestEntry)
 	})
 }
 
+// ListMeasurements returns every manifest entry that records a real encode:
+// written or dry-run copies and quality-gate rejections, newest first.
+// Calibration learns size ratios from them.
+func (d *DB) ListMeasurements(ctx context.Context) ([]models.ManifestEntry, error) {
+	return d.queryManifest(ctx, `
+		WHERE original_size > 0 AND optimized_size > 0
+		  AND (operation = 'generate-copy' OR (operation = 'skipped' AND reason LIKE 'quality gate:%'))
+		ORDER BY timestamp DESC, rowid DESC`)
+}
+
 func (d *DB) GetManifest(ctx context.Context, jobID string) ([]models.ManifestEntry, error) {
+	return d.queryManifest(ctx, "WHERE job_id = ? ORDER BY timestamp, rowid", jobID)
+}
+
+func (d *DB) queryManifest(ctx context.Context, where string, args ...any) ([]models.ManifestEntry, error) {
 	rows, err := d.q.QueryContext(ctx, `
 		SELECT id, job_id, asset, original_size, optimized_size, original_format, optimized_format,
 			ssim, psnr, original_key, optimized_key, original_hash, optimized_hash,
 			requests, bytes_delivered, estimated_savings_bytes, timestamp, operation, status, dry_run, reason,
 			COALESCE(storage_provider, ''), COALESCE(optimized_etag, ''), COALESCE(asset_id, ''),
-			encoded_width, encoded_height, COALESCE(content_type, '')
-		FROM manifest_entries WHERE job_id = ?
-		ORDER BY timestamp, rowid
-	`, jobID)
+			encoded_width, encoded_height, COALESCE(content_type, ''),
+			original_width, original_height, quality, COALESCE(original_etag, '')
+		FROM manifest_entries `+where, args...)
 	if err != nil {
 		return nil, providererr.Wrap(err, "sqlite", "Manifest:query", providererr.KindInternal)
 	}
@@ -148,6 +163,7 @@ func (d *DB) GetManifest(ctx context.Context, jobID string) ([]models.ManifestEn
 			&e.Requests, &e.BytesDelivered, &e.EstimatedSavingsBytes,
 			&ts, &e.Operation, &e.Status, &e.DryRun, &e.Reason,
 			&e.StorageProvider, &e.OptimizedETag, &e.AssetID, &e.EncodedWidth, &e.EncodedHeight, &e.ContentType,
+			&e.OriginalWidth, &e.OriginalHeight, &e.Quality, &e.OriginalETag,
 		); err != nil {
 			return nil, providererr.Wrap(err, "sqlite", "Manifest:scan", providererr.KindMalformedResponse)
 		}

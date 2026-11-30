@@ -53,7 +53,7 @@ func (f *fakeStore) ListObjects(context.Context) ([]models.ObjectMetadata, error
 	}
 	var out []models.ObjectMetadata
 	for k, b := range f.objs {
-		out = append(out, models.ObjectMetadata{Key: k, SizeBytes: int64(len(b)), ContentType: "image/jpeg"})
+		out = append(out, models.ObjectMetadata{Key: k, SizeBytes: int64(len(b)), ContentType: "image/jpeg", ETag: "etag-" + k})
 	}
 	return out, nil
 }
@@ -219,5 +219,51 @@ func TestRunValidatesInputs(t *testing.T) {
 	d.Storage = nil
 	if _, _, err := Run(context.Background(), d, window); !providererr.Is(err, providererr.KindConfiguration) {
 		t.Errorf("no storage: %v", err)
+	}
+}
+
+func TestRescanUsesMeasuredEncode(t *testing.T) {
+	ctx := context.Background()
+	st := &fakeStore{objs: map[string][]byte{"products/hero.jpg": jpegOf(t, 4000, 3000)}}
+	c := &fakeCDN{recs: []models.TrafficRecord{tr("https://img.example.com/products/hero.jpg", 800_000*5_000_000, 5_000_000)}}
+	d, db := deps(t, c, st)
+
+	first, _, err := Run(ctx, d, window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An optimize job measured this exact blob version.
+	job := &models.OptimizationJob{DryRun: true, Status: models.OptStatusCompleted, ScanID: first.ID, StartedAt: time.Now().UTC()}
+	if err := db.CreateOptimizationJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	size := int64(len(st.objs["products/hero.jpg"]))
+	if err := db.AppendManifest(ctx, []models.ManifestEntry{{
+		JobID: job.ID, StorageProvider: "prv_store", Asset: "products/hero.jpg", OriginalKey: "products/hero.jpg",
+		OriginalETag: "etag-products/hero.jpg", OriginalHash: "h", OriginalFormat: "jpeg", OptimizedFormat: "webp",
+		OriginalSize: size, OptimizedSize: 31_000, OriginalWidth: 4000, OriginalHeight: 3000,
+		EncodedWidth: 1920, EncodedHeight: 1440, Quality: 80, SSIM: 0.994, DryRun: true,
+		Operation: models.OpGenerateCopy, Status: models.ManifestStatusSuccess, Timestamp: time.Now().UTC(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	second, out, err := Run(ctx, d, window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Counts.MeasuredAssets != 1 || second.Counts.CalibrationSamples != 1 || len(out.Calibration) != 1 {
+		t.Fatalf("counts = %+v, calibration = %+v", second.Counts, out.Calibration)
+	}
+	top, _ := db.TopImpacts(ctx, second.ID, 1)
+	if len(top) != 1 || top[0].EstimatedOptimizedSize != 31_000 || !strings.Contains(strings.Join(top[0].Reasons, "|"), job.ID) {
+		t.Fatalf("impact = %+v", top)
+	}
+
+	// --no-calibration ignores it.
+	d.NoCalibration = true
+	third, _, _ := Run(ctx, d, window)
+	if third.Counts.MeasuredAssets != 0 {
+		t.Errorf("NoCalibration still used measurements: %+v", third.Counts)
 	}
 }
