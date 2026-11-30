@@ -134,21 +134,11 @@ days (UTC). Ctrl-C stops the scan and records it as cancelled.`,
 
 // loadPolicy reads a stored policy, falling back to the built-in default.
 func loadPolicy(ctx context.Context, db repository.DB, name string) (models.OptimizationPolicy, error) {
-	if name == "" {
-		name = policy.DefaultName
+	p, err := policy.Resolve(ctx, db, name)
+	if providererr.Is(err, providererr.KindConfiguration) {
+		return p, providererr.Configuration("cli", "policy", err.Error()+" (see 'vyom policy list')")
 	}
-	p, err := db.GetPolicy(ctx, name)
-	switch {
-	case err == nil:
-		return *p, nil
-	case providererr.Is(err, providererr.KindNotFound) && name == policy.DefaultName:
-		return policy.Default(), nil
-	case providererr.Is(err, providererr.KindNotFound):
-		return models.OptimizationPolicy{}, providererr.Configuration("cli", "policy",
-			fmt.Sprintf("policy %q does not exist (see 'vyom policy list')", name))
-	default:
-		return models.OptimizationPolicy{}, err
-	}
+	return p, err
 }
 
 func printScanSummary(job *models.ScanJob, out *scan.Outcome) {

@@ -1,0 +1,311 @@
+openapi: 3.1.0
+info:
+  title: Vyom API
+  version: v1
+  description: |
+    CDN media observability and optimization.
+
+    Authenticate with `Authorization: Bearer <token>`; create tokens with
+    `vyom token create --name <name> --scope <scopes>`. Scopes are cumulative
+    (`read` < `scan` < `apply`); `admin` grants everything. Tokens cannot be
+    created over the API.
+
+    Scans and optimize jobs run in the background: `POST` answers `202` with
+    the job and a `Location` header to poll. One scan and one optimize job run
+    at a time (`409` otherwise).
+
+    Errors use one envelope: `{"error": {"kind", "message", "status", ...}}`.
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - bearer: []
+
+paths:
+  /api/v1/health:
+    get:
+      summary: Liveness check
+      security: []
+      responses:
+        "200": {description: Server is up}
+  /api/v1/version:
+    get:
+      summary: Build information
+      security: []
+      responses:
+        "200": {description: Version, commit and build date}
+  /api/v1/openapi.yaml:
+    get:
+      summary: This document
+      security: []
+      responses:
+        "200": {description: OpenAPI document}
+
+  /api/v1/scans:
+    get:
+      summary: List scans (scope read)
+      parameters: [{$ref: "#/components/parameters/limit"}, {$ref: "#/components/parameters/offset"},
+                   {$ref: "#/components/parameters/sort"}, {$ref: "#/components/parameters/order"}]
+      responses:
+        "200": {description: A page of scans}
+        "400": {$ref: "#/components/responses/Error"}
+    post:
+      summary: Start a scan in the background (scope scan)
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ScanRequest"}
+      responses:
+        "202": {description: Scan created; poll the Location header}
+        "400": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /api/v1/scans/latest:
+    get:
+      summary: The newest scan, whatever its status (scope read)
+      responses:
+        "200": {description: Scan}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/scans/{id}:
+    get:
+      summary: One scan, with status, stage, progress and counts (scope read)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200": {description: Scan}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /api/v1/assets:
+    get:
+      summary: Assets of a scan (scope read)
+      description: Defaults to the latest completed or partial scan.
+      parameters: [{$ref: "#/components/parameters/scan_id"}, {$ref: "#/components/parameters/limit"},
+                   {$ref: "#/components/parameters/offset"}, {$ref: "#/components/parameters/sort"},
+                   {$ref: "#/components/parameters/order"},
+                   {name: format, in: query, schema: {type: string}},
+                   {name: search, in: query, schema: {type: string}},
+                   {name: cdn_provider, in: query, schema: {type: string}},
+                   {name: storage_provider, in: query, schema: {type: string}}]
+      responses:
+        "200": {description: A page of assets}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/assets/{id}:
+    get:
+      summary: One asset (scope read)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200": {description: Asset}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /api/v1/impacts:
+    get:
+      summary: Impacts of a scan, by priority (scope read)
+      parameters: [{$ref: "#/components/parameters/scan_id"}, {$ref: "#/components/parameters/limit"},
+                   {$ref: "#/components/parameters/offset"}, {$ref: "#/components/parameters/sort"},
+                   {$ref: "#/components/parameters/order"}]
+      responses:
+        "200": {description: A page of impacts}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/impacts/top:
+    get:
+      summary: Highest-priority impacts of a scan (scope read)
+      parameters: [{$ref: "#/components/parameters/scan_id"}, {$ref: "#/components/parameters/limit"}]
+      responses:
+        "200": {description: Impacts}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /api/v1/report:
+    get:
+      summary: A scan's report as JSON or CSV (scope read)
+      parameters: [{$ref: "#/components/parameters/scan_id"}, {$ref: "#/components/parameters/limit"},
+                   {name: format, in: query, schema: {type: string, enum: [json, csv]}}]
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json: {}
+            text/csv: {}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/calibration:
+    get:
+      summary: Size ratios learned from measured encodes (scope read)
+      responses:
+        "200": {description: Calibration}
+
+  /api/v1/optimizations:
+    get:
+      summary: List optimize jobs (scope read)
+      parameters: [{$ref: "#/components/parameters/limit"}, {$ref: "#/components/parameters/offset"},
+                   {$ref: "#/components/parameters/sort"}, {$ref: "#/components/parameters/order"}]
+      responses:
+        "200": {description: A page of jobs}
+    post:
+      summary: Start an optimize job (scope scan; apply true needs scope apply)
+      description: |
+        Without `apply` this is a dry run: images are encoded and measured but
+        nothing is written. With `apply`, accepted images are written as new
+        objects next to the originals; originals are never modified.
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/OptimizeRequest"}
+      responses:
+        "202": {description: Job created; poll the Location header}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /api/v1/optimizations/{id}:
+    get:
+      summary: One optimize job (scope read)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200": {description: Job}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/optimizations/{id}/manifest:
+    get:
+      summary: Every outcome of a job, with sizes, hashes, metrics and keys (scope read)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200": {description: Manifest entries}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/optimizations/{id}/rollback:
+    post:
+      summary: Delete the copies a job wrote, if unchanged since (scope apply)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200": {description: Rollback result}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
+  /api/v1/policies:
+    get:
+      summary: List stored policies (scope read)
+      responses:
+        "200": {description: Policies}
+  /api/v1/policies/{name}:
+    get:
+      summary: One policy (scope read)
+      parameters: [{$ref: "#/components/parameters/name"}]
+      responses:
+        "200": {description: Policy}
+        "404": {$ref: "#/components/responses/Error"}
+    put:
+      summary: Create or replace a policy (scope admin)
+      parameters: [{$ref: "#/components/parameters/name"}]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, description: An OptimizationPolicy; see `vyom policy show default --json`}
+      responses:
+        "200": {description: Stored policy}
+        "400": {$ref: "#/components/responses/Error"}
+    delete:
+      summary: Delete a stored policy (scope admin)
+      parameters: [{$ref: "#/components/parameters/name"}]
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /api/v1/providers:
+    get:
+      summary: List providers (scope read)
+      responses:
+        "200": {description: Providers}
+    post:
+      summary: Add a provider (scope admin)
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProviderRequest"}
+      responses:
+        "201": {description: Provider}
+        "400": {$ref: "#/components/responses/Error"}
+  /api/v1/providers/{id}:
+    get:
+      summary: One provider (scope read)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200": {description: Provider}
+        "404": {$ref: "#/components/responses/Error"}
+    delete:
+      summary: Remove a provider (scope admin)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "204": {description: Removed}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/v1/providers/{id}/check:
+    post:
+      summary: Run the provider's connectivity check (scope scan)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200": {description: "{ok, error, hint}"}
+        "404": {$ref: "#/components/responses/Error"}
+
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, description: "A token from `vyom token create`"}
+  parameters:
+    id: {name: id, in: path, required: true, schema: {type: string}}
+    name: {name: name, in: path, required: true, schema: {type: string}}
+    scan_id: {name: scan_id, in: query, description: Defaults to the latest completed scan, schema: {type: string}}
+    limit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500}}
+    offset: {name: offset, in: query, schema: {type: integer, minimum: 0}}
+    sort: {name: sort, in: query, description: An allow-listed column, schema: {type: string}}
+    order: {name: order, in: query, schema: {type: string, enum: [asc, desc]}}
+  responses:
+    Error:
+      description: Error envelope
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  kind: {type: string}
+                  message: {type: string}
+                  status: {type: integer}
+                  retryable: {type: boolean}
+  schemas:
+    ScanRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        cdn: {type: string, description: CDN provider ID (default providers.cdn.id)}
+        storage: {type: array, items: {type: string}, description: Storage provider IDs (default providers.storage.id)}
+        from: {type: string, format: date}
+        to: {type: string, format: date, description: Exclusive}
+        policy: {type: string}
+        no_probe: {type: boolean}
+        no_calibration: {type: boolean}
+    OptimizeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        scan_id: {type: string}
+        policy: {type: string}
+        limit: {type: integer, minimum: 1, maximum: 1000, default: 20}
+        keys: {type: array, items: {type: string}}
+        apply: {type: boolean, default: false}
+    ProviderRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, type, name]
+      properties:
+        kind: {type: string, enum: [cdn, storage]}
+        type: {type: string, examples: [akamai, azure_blob]}
+        name: {type: string}
+        options: {type: object, additionalProperties: {type: string}}
+        credentials:
+          type: object
+          description: NAMES of environment variables on the server (e.g. VYOM_AZURE_KEY); secret values are refused
+          additionalProperties: false
+          properties:
+            client_token_env: {type: string}
+            client_secret_env: {type: string}
+            access_token_env: {type: string}
+            account_key_env: {type: string}
+            sas_token_env: {type: string}
+            subscription_env: {type: string}
+            api_key_env: {type: string}

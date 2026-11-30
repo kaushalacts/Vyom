@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"regexp"
+	"time"
+)
 
 // ProviderKind distinguishes the two sides of the correlation.
 type ProviderKind string
@@ -112,6 +115,28 @@ type SecretRefs struct {
 	// SASTokenEnv names a variable holding an Azure shared access signature
 	// (the query string, with or without a leading "?").
 	SASTokenEnv string `json:"sas_token_env,omitempty"`
+}
+
+// envNamePattern is what a secret reference must look like: an environment
+// variable name. Real secrets (base64 keys, tokens with '-', '/', '+', '=')
+// do not match, so a value pasted where a name belongs is refused instead of
+// being stored in plain text.
+var envNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
+
+// Validate checks that every reference is an environment variable name.
+func (s SecretRefs) Validate() error {
+	fields := map[string]string{
+		"client_token_env": s.ClientTokenEnv, "client_secret_env": s.ClientSecretEnv,
+		"access_token_env": s.AccessTokenEnv, "account_key_env": s.AccountKeyEnv,
+		"subscription_env": s.SubscriptionEnv, "api_key_env": s.APIKeyEnv, "sas_token_env": s.SASTokenEnv,
+	}
+	var errs ValidationErrors
+	for field, v := range fields {
+		if v != "" && !envNamePattern.MatchString(v) {
+			errs.Addf("credentials."+field, "must be the NAME of an environment variable (e.g. VYOM_AZURE_KEY), not a secret value")
+		}
+	}
+	return errs.Err()
 }
 
 // IsZero reports whether no secret reference is set.

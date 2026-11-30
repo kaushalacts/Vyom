@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,6 +70,10 @@ type ServerConfig struct {
 	WriteTimeout time.Duration `yaml:"write_timeout" json:"write_timeout"`
 	// IdleTimeout bounds idle keep-alive connections.
 	IdleTimeout time.Duration `yaml:"idle_timeout" json:"idle_timeout"`
+	// Auth is "token" (default: every endpoint except health, version and
+	// the OpenAPI document needs an API token) or "none" (reads are open,
+	// writes still need a token; only allowed on a loopback host).
+	Auth string `yaml:"auth" json:"auth" env:"VYOM_SERVER_AUTH"`
 }
 
 // ProvidersConfig holds the configured CDN and storage providers.
@@ -128,6 +133,7 @@ func Default() Config {
 			ReadTimeout:  15 * time.Second,
 			WriteTimeout: 15 * time.Second,
 			IdleTimeout:  60 * time.Second,
+			Auth:         "token",
 		},
 		Scan: ScanConfig{
 			DaysBack: 30,
@@ -200,6 +206,9 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("VYOM_SERVER_HOST"); v != "" {
 		cfg.Server.Host = v
 	}
+	if v := os.Getenv("VYOM_SERVER_AUTH"); v != "" {
+		cfg.Server.Auth = v
+	}
 	if v := os.Getenv("VYOM_SERVER_PORT"); v != "" {
 		fmt.Sscanf(v, "%d", &cfg.Server.Port)
 	}
@@ -256,6 +265,15 @@ func (c Config) Validate() error {
 	}
 	if c.Server.IdleTimeout <= 0 {
 		errs.Addf("server.idle_timeout", "must be positive")
+	}
+	switch c.Server.Auth {
+	case "", "token":
+	case "none":
+		if !IsLoopback(c.Server.Host) {
+			errs.Addf("server.auth", "\"none\" is only allowed when server.host is a loopback address, got %q", c.Server.Host)
+		}
+	default:
+		errs.Addf("server.auth", "must be \"token\" or \"none\", got %q", c.Server.Auth)
 	}
 
 	if _, err := time.LoadLocation(c.Scan.Timezone); err != nil {
@@ -318,4 +336,13 @@ func MustLoad(path string) Config {
 		panic(fmt.Sprintf("config: %v", err))
 	}
 	return cfg
+}
+
+// IsLoopback reports whether host names this machine only.
+func IsLoopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

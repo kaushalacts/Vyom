@@ -50,6 +50,8 @@ type Deps struct {
 	Now       func() time.Time
 	// Progress, when set, is called with each manifest entry as it is recorded.
 	Progress func(models.ManifestEntry)
+	// OnCreated, when set, is called once the job record exists.
+	OnCreated func(*models.OptimizationJob)
 }
 
 // Options select and shape a job.
@@ -105,6 +107,10 @@ func Run(ctx context.Context, d Deps, o Options) (*models.OptimizationJob, []mod
 	job.Counts.Considered = int64(len(cands))
 	if err := d.DB.CreateOptimizationJob(ctx, job); err != nil {
 		return nil, nil, err
+	}
+	if d.OnCreated != nil {
+		snapshot := *job
+		d.OnCreated(&snapshot)
 	}
 
 	r := &runner{d: d, o: o, job: job}

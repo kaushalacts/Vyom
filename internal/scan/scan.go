@@ -51,6 +51,9 @@ type Deps struct {
 	Progress func(stage models.ScanStage, msg string)
 	// Source records who started the scan ("cli", "api", ...).
 	Source string
+	// OnCreated, when set, is called once the scan record exists, before any
+	// provider is contacted. The API uses it to return the scan ID at once.
+	OnCreated func(*models.ScanJob)
 	Now    func() time.Time
 }
 
@@ -101,6 +104,10 @@ func Run(ctx context.Context, d Deps, window models.TimeWindow) (*models.ScanJob
 	}
 	if err := d.DB.CreateScan(ctx, job); err != nil {
 		return nil, nil, err
+	}
+	if d.OnCreated != nil {
+		snapshot := *job
+		d.OnCreated(&snapshot)
 	}
 
 	r := &runner{d: d, job: job, storageIDs: storageIDs, out: &Outcome{}}

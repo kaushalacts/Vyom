@@ -22,6 +22,7 @@ const (
 	PrefixTrafficRecord      = "trf"
 	PrefixObject             = "obj"
 	PrefixOptimizationResult = "ofr"
+	PrefixToken              = "tok"
 )
 
 // NewID returns a new opaque identifier such as "ast_9f2c...".
@@ -53,7 +54,7 @@ var idPrefixes = map[string]bool{
 	PrefixAsset: true, PrefixImpact: true, PrefixScanJob: true,
 	PrefixOptimizationJob: true, PrefixPolicy: true, PrefixProvider: true,
 	PrefixReport: true, PrefixTrafficRecord: true, PrefixObject: true,
-	PrefixOptimizationResult: true,
+	PrefixOptimizationResult: true, PrefixToken: true,
 }
 
 // ValidateID checks the shape of an identifier produced by NewID.

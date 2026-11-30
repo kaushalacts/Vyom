@@ -101,7 +101,7 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] Error taxonomy (`providererr`)
 - [x] Policy engine (validation, evaluation, impact scoring)
 - [x] CLI (`vyom version`, `init`, `doctor`, `migrate`, `config`, `provider`, `policy`, `scan`, `report`, `optimize`, `serve`)
-- [x] REST API skeleton (`/api/v1/health`, `/version`, assets, impacts, scans, optimizations, policies, providers)
+- [x] REST API skeleton (`/api/v1/health`, `/version`, assets, impacts, scans, optimizations, policies, providers); completed in M8
 - [x] Docker support
 
 ### Milestone 2
@@ -128,12 +128,16 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] Quality gate on every candidate: SSIM and PSNR against the resized original, plus minimum size reduction
 - [x] `vyom optimize` (dry run by default), `--apply` writes new copies with create-only writes; manifest per job; `vyom optimize rollback` deletes only unchanged copies
 
-### Milestone 7 (Current)
+### Milestone 7
 - [x] Calibration (`internal/calibrate`): per-conversion size ratios learned from measured encodes (median, with resize and quality factored out); `vyom calibrate` shows built-in vs measured
 - [x] Scans use an asset's own measured size when it was optimized at the current format and quality and is unchanged; reports state the projection basis
 
+### Milestone 8 (Current)
+- [x] API tokens (`vyom token create|list|revoke`) with scopes read < scan < apply, and admin; only hashes stored
+- [x] Write endpoints: start scans and optimize jobs (background, `202` + `Location`), rollback, providers, policies, provider checks, report (JSON/CSV), calibration
+- [x] OpenAPI 3.1 document at `/api/v1/openapi.yaml`, tested against the router; strict JSON, body limits, security headers
+
 ### Planned Milestones
-- **M8:** REST API completion
 - **M9:** Dashboard (React + TypeScript)
 - **M10:** Docker Compose, Prometheus metrics
 - **M11:** GitHub Action for CI/CD
@@ -478,6 +482,41 @@ vyom/
 ├── deployments/        # Docker, Helm (future)
 └── docs/               # Documentation (future)
 ```
+
+## REST API
+
+`vyom serve` starts the API (default `http://127.0.0.1:8080`). The OpenAPI document is at
+`/api/v1/openapi.yaml`.
+
+```bash
+./vyom token create --name dashboard --scope read          # shown once; store it
+./vyom token create --name ci --scope scan --expires 720h
+./vyom serve
+
+TOKEN=vyom_...
+curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/impacts/top?limit=10
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"from":"2026-11-01","to":"2026-11-29"}' localhost:8080/api/v1/scans   # 202 + Location
+```
+
+| Scope | Allows |
+|---|---|
+| `read` | Scans, assets, impacts, reports (`/report?format=csv`), calibration, jobs, manifests, policies, providers |
+| `scan` | `read` + start scans (`POST /scans`), dry-run optimize jobs, provider checks |
+| `apply` | `scan` + `POST /optimizations` with `"apply": true`, and rollback |
+| `admin` | Everything, including adding/removing providers and creating/deleting policies |
+
+- **Tokens** are `vyom_` + 32 random bytes; only a SHA-256 hash is stored. They can be created,
+  listed and revoked only from the CLI, so a leaked API token cannot mint new ones. Revocation is
+  immediate. The access log records the token ID, never the token or the query string.
+- **Background jobs.** Scans and optimize jobs answer `202 Accepted` with the job and a
+  `Location` to poll. One scan and one optimize job run at a time (`409` otherwise). Stopping
+  the server cancels running jobs and records them as cancelled.
+- **Input.** Bodies must be `application/json` (`415` otherwise), at most 1 MiB (`413`), and
+  unknown fields are rejected. Provider credentials must be environment variable *names*;
+  anything that looks like a secret value is refused.
+- **`server.auth: none`** opens reads without a token for local use; writes still need a
+  token, and it is refused unless `server.host` is a loopback address.
 
 ## Security
 

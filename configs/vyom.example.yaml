@@ -17,6 +17,9 @@ server:
   read_timeout: "15s"
   write_timeout: "15s"
   idle_timeout: "60s"
+  # "token" (default): API token required ('vyom token create').
+  # "none": reads open, writes still need a token; only on a loopback host.
+  auth: "token"                # VYOM_SERVER_AUTH
 
 providers:
   cdn:
