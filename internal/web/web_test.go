@@ -22,7 +22,8 @@ func get(t *testing.T, h http.Handler, method, path string) *http.Response {
 
 func TestServesPageAndAssetsWithCSP(t *testing.T) {
 	h := Handler()
-	cases := map[string]string{"/": "text/html", "/index.html": "text/html", "/static/app.js": "javascript", "/static/app.css": "text/css"}
+	cases := map[string]string{"/": "text/html", "/index.html": "text/html", "/static/app.js": "javascript", "/static/app.css": "text/css",
+		"/static/favicon.svg": "image/svg+xml"}
 	for path, ct := range cases {
 		res := get(t, h, "GET", path)
 		if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Type"), ct) {
