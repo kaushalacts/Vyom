@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Vyom</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/overview">Vyom</a>
+    <nav aria-label="Main">
+      <a href="#/overview" data-route="overview">Overview</a>
+      <a href="#/assets" data-route="assets">Assets</a>
+      <a href="#/scans" data-route="scans">Scans</a>
+      <a href="#/jobs" data-route="jobs">Optimize</a>
+      <a href="#/calibration" data-route="calibration">Calibration</a>
+      <a href="#/settings" data-route="settings">Settings</a>
+    </nav>
+    <span class="who" id="who" aria-live="polite"></span>
+  </header>
+  <main id="main" tabindex="-1">
+    <p class="muted">Loading...</p>
+  </main>
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <noscript><p class="notice">The Vyom dashboard needs JavaScript. The same data is available from the CLI (<code>vyom report</code>) and the REST API.</p></noscript>
+</body>
+</html>

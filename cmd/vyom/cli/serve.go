@@ -23,6 +23,7 @@ import (
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/storage"
+	"github.com/kaushalacts/vyom/internal/web"
 	"github.com/kaushalacts/vyom/pkg/models"
 )
 
@@ -57,7 +58,7 @@ still need a token.
 Scans and optimize jobs started over the API run in the background; stopping
 the server cancels them and records them as cancelled.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			srvAPI := api.New(api.Options{DB: db, Log: log, Config: cfg, Opener: cliOpener{log: log, cfg: cfg}})
+			srvAPI := api.New(api.Options{DB: db, Log: log, Config: cfg, Opener: cliOpener{log: log, cfg: cfg}, Dashboard: web.Handler()})
 			addr := net.JoinHostPort(cfg.Server.Host, strconv.Itoa(cfg.Server.Port))
 			srv := &http.Server{
 				Addr:              addr,
@@ -75,9 +76,9 @@ the server cancels them and records them as cancelled.`,
 			go func() { errCh <- srv.ListenAndServe() }()
 
 			if cfg.Server.Auth == "none" {
-				fmt.Fprintf(os.Stderr, "Vyom API listening on http://%s (reads open on this host; writes need a token)\n", addr)
+				fmt.Fprintf(os.Stderr, "Vyom dashboard and API on http://%s (reads open on this host; writes need a token)\n", addr)
 			} else {
-				fmt.Fprintf(os.Stderr, "Vyom API listening on http://%s (API token required; 'vyom token create')\n", addr)
+				fmt.Fprintf(os.Stderr, "Vyom dashboard and API on http://%s (sign in with a token from 'vyom token create')\n", addr)
 			}
 
 			select {
