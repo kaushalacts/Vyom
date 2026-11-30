@@ -85,19 +85,32 @@ func (o DownloadOptions) WholeObject() bool { return o.Offset == 0 && o.Length =
 // deployment that only runs scans can be granted read-only access, and Vyom
 // will not even be able to construct a writer.
 type Writer interface {
-	// Put writes data at key, without overwriting an existing object unless
-	// overwrite is true. Vyom always passes overwrite=false and never deletes
-	// originals.
-	Put(ctx context.Context, key string, data io.Reader, size int64, contentType string, overwrite bool) (*models.ObjectMetadata, error)
+	// Put writes data at key. Unless opts.Overwrite is set, the write is
+	// conditional on the key not existing, enforced by the service, and an
+	// existing key fails with providererr.KindConflict. Vyom never sets
+	// Overwrite and never deletes originals.
+	Put(ctx context.Context, key string, data io.Reader, size int64, opts PutOptions) (*models.ObjectMetadata, error)
+}
+
+// PutOptions describe an object being written.
+type PutOptions struct {
+	ContentType  string
+	CacheControl string
+	// Metadata is stored with the object (Azure blob metadata, S3 user
+	// metadata). Keys must be lowercase ASCII letters, digits and underscores.
+	Metadata  map[string]string
+	Overwrite bool
 }
 
 // Deleter is implemented by providers that support deletion.
 //
-// Vyom v0.1.0 never calls it. It exists so that rollback in a later milestone
-// can delete a previously generated copy, and so that the absence of deletion
-// support is a documented capability rather than a silent surprise.
+// Vyom only deletes copies it created itself, during rollback, and only when
+// the copy is unchanged since it was written.
 type Deleter interface {
-	Delete(ctx context.Context, key string) error
+	// DeleteIfMatch deletes key only if its current ETag equals etag. A
+	// changed object fails with providererr.KindConflict, a missing one with
+	// providererr.KindNotFound.
+	DeleteIfMatch(ctx context.Context, key, etag string) error
 }
 
 // Capabilities describes optional storage features.

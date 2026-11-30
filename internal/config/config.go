@@ -105,6 +105,11 @@ type OptimizationConfig struct {
 	Concurrency int `yaml:"concurrency" json:"concurrency" env:"VYOM_OPT_CONCURRENCY"`
 	// TempDir is where intermediate files are written.
 	TempDir string `yaml:"temp_dir" json:"temp_dir" env:"VYOM_TEMP_DIR"`
+	// OutputKeyTemplate names optimized copies; placeholders {dir} {name}
+	// {ext} {key}. Default "{dir}{name}.{ext}" (hero.jpg -> hero.webp).
+	OutputKeyTemplate string `yaml:"output_key_template" json:"output_key_template,omitempty"`
+	// CacheControl is set on written copies, e.g. "public, max-age=31536000".
+	CacheControl string `yaml:"cache_control" json:"cache_control,omitempty"`
 }
 
 // Default returns a configuration with sensible defaults.
@@ -266,6 +271,15 @@ func (c Config) Validate() error {
 
 	if err := c.Correlation.Validate(); err != nil {
 		errs.Addf("correlation", "%v", err)
+	}
+
+	if t := c.Optimization.OutputKeyTemplate; t != "" {
+		if !strings.Contains(t, "{name}") && !strings.Contains(t, "{key}") {
+			errs.Addf("optimization.output_key_template", "must contain {name} or {key}")
+		}
+		if strings.Contains(t, "..") {
+			errs.Addf("optimization.output_key_template", "must not contain '..'")
+		}
 	}
 
 	if c.Optimization.Concurrency <= 0 {

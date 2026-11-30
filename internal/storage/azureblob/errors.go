@@ -101,6 +101,8 @@ func kindForResponse(re *azcore.ResponseError) providererr.Kind {
 		return providererr.KindAuthentication
 	case "ContainerNotFound", "BlobNotFound", "ResourceNotFound":
 		return providererr.KindNotFound
+	case "BlobAlreadyExists", "ConditionNotMet":
+		return providererr.KindConflict
 	}
 	return providererr.KindFromStatus(re.StatusCode)
 }
@@ -119,9 +121,13 @@ func hintForCode(code string, s Settings) string {
 		return "credentials were rejected"
 	case "AuthorizationPermissionMismatch", "AuthorizationFailure":
 		if s.Auth == AuthEntraID {
-			return "the identity needs the 'Storage Blob Data Reader' role on the container or account"
+			return "the identity needs 'Storage Blob Data Reader' to scan, or 'Storage Blob Data Contributor' to write optimized copies"
 		}
-		return "the credential lacks permission; a SAS needs read (r) and list (l)"
+		return "the credential lacks permission; a SAS needs read (r) and list (l) to scan, plus create (c) and write (w) to write copies and delete (d) to roll them back"
+	case "BlobAlreadyExists":
+		return "a blob with this name already exists; Vyom never overwrites"
+	case "ConditionNotMet":
+		return "the blob changed since Vyom wrote it, so it was left in place"
 	}
 	return ""
 }

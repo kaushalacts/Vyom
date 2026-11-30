@@ -21,7 +21,7 @@ func (d *DB) CreateOptimizationJob(ctx context.Context, job *models.Optimization
 		INSERT INTO optimization_jobs (id, dry_run, status, policy_name, scan_id, counts_json,
 			started_at, error)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, job.ID, job.DryRun, job.Status, job.Policy, job.ScanID,
+	`, job.ID, job.DryRun, job.Status, job.Policy, nullString(job.ScanID),
 		string(countsJSON), job.StartedAt.UTC().Format(time.RFC3339), job.Error)
 	if err != nil {
 		return providererr.Wrap(err, "sqlite", "CreateOptimizationJob", providererr.KindInternal)
@@ -39,7 +39,7 @@ func (d *DB) UpdateOptimizationJob(ctx context.Context, job *models.Optimization
 		UPDATE optimization_jobs SET dry_run = ?, status = ?, policy_name = ?, scan_id = ?,
 			counts_json = ?, finished_at = ?, error = ?
 		WHERE id = ?
-	`, job.DryRun, job.Status, job.Policy, job.ScanID,
+	`, job.DryRun, job.Status, job.Policy, nullString(job.ScanID),
 		string(countsJSON), finishedAt, job.Error, job.ID)
 	if err != nil {
 		return providererr.Wrap(err, "sqlite", "UpdateOptimizationJob", providererr.KindInternal)
@@ -62,16 +62,16 @@ func (d *DB) ListOptimizationJobs(ctx context.Context, p models.PageRequest) (*m
 		return nil, providererr.Wrap(err, "sqlite", "ListOptimizationJobs:count", providererr.KindInternal)
 	}
 
-	orderBy := "started_at DESC"
-	if p.Sort != "" {
-		orderBy = p.Sort + " " + string(p.Order)
+	order, err := orderBy(p, []string{"started_at", "finished_at", "status"}, "started_at DESC")
+	if err != nil {
+		return nil, err
 	}
 	rows, err := d.q.QueryContext(ctx, fmt.Sprintf(`
 		SELECT id, dry_run, status, policy_name, scan_id, counts_json, started_at, finished_at, error
 		FROM optimization_jobs
-		ORDER BY %s
+		ORDER BY %s, id DESC
 		LIMIT ? OFFSET ?
-	`, orderBy), p.Limit, p.Offset)
+	`, order), p.Limit, p.Offset)
 	if err != nil {
 		return nil, providererr.Wrap(err, "sqlite", "ListOptimizationJobs:query", providererr.KindInternal)
 	}
@@ -97,8 +97,9 @@ func (d *DB) AppendManifest(ctx context.Context, entries []models.ManifestEntry)
 		INSERT INTO manifest_entries (id, job_id, asset, original_size, optimized_size,
 			original_format, optimized_format, ssim, psnr, original_key, optimized_key,
 			original_hash, optimized_hash, requests, bytes_delivered, estimated_savings_bytes,
-			timestamp, operation, status, dry_run, reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			timestamp, operation, status, dry_run, reason, storage_provider, optimized_etag,
+			asset_id, encoded_width, encoded_height, content_type)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 		if err != nil {
 			return providererr.Wrap(err, "sqlite", "AppendManifest:prepare", providererr.KindInternal)
@@ -111,7 +112,8 @@ func (d *DB) AppendManifest(ctx context.Context, entries []models.ManifestEntry)
 				e.OriginalFormat, e.OptimizedFormat, e.SSIM, e.PSNR, e.OriginalKey,
 				e.OptimizedKey, e.OriginalHash, e.OptimizedHash, e.Requests, e.BytesDelivered,
 				e.EstimatedSavingsBytes, e.Timestamp.UTC().Format(time.RFC3339), e.Operation,
-				e.Status, e.DryRun, e.Reason)
+				e.Status, e.DryRun, e.Reason, e.StorageProvider, e.OptimizedETag,
+				e.AssetID, e.EncodedWidth, e.EncodedHeight, e.ContentType)
 			if err != nil {
 				return providererr.Wrap(err, "sqlite", "AppendManifest:exec", providererr.KindInternal)
 			}
@@ -124,9 +126,11 @@ func (d *DB) GetManifest(ctx context.Context, jobID string) ([]models.ManifestEn
 	rows, err := d.q.QueryContext(ctx, `
 		SELECT id, job_id, asset, original_size, optimized_size, original_format, optimized_format,
 			ssim, psnr, original_key, optimized_key, original_hash, optimized_hash,
-			requests, bytes_delivered, estimated_savings_bytes, timestamp, operation, status, dry_run, reason
+			requests, bytes_delivered, estimated_savings_bytes, timestamp, operation, status, dry_run, reason,
+			COALESCE(storage_provider, ''), COALESCE(optimized_etag, ''), COALESCE(asset_id, ''),
+			encoded_width, encoded_height, COALESCE(content_type, '')
 		FROM manifest_entries WHERE job_id = ?
-		ORDER BY timestamp
+		ORDER BY timestamp, rowid
 	`, jobID)
 	if err != nil {
 		return nil, providererr.Wrap(err, "sqlite", "Manifest:query", providererr.KindInternal)
@@ -143,6 +147,7 @@ func (d *DB) GetManifest(ctx context.Context, jobID string) ([]models.ManifestEn
 			&e.OriginalKey, &e.OptimizedKey, &e.OriginalHash, &e.OptimizedHash,
 			&e.Requests, &e.BytesDelivered, &e.EstimatedSavingsBytes,
 			&ts, &e.Operation, &e.Status, &e.DryRun, &e.Reason,
+			&e.StorageProvider, &e.OptimizedETag, &e.AssetID, &e.EncodedWidth, &e.EncodedHeight, &e.ContentType,
 		); err != nil {
 			return nil, providererr.Wrap(err, "sqlite", "Manifest:scan", providererr.KindMalformedResponse)
 		}
@@ -158,10 +163,12 @@ func scanOptJob(scanner interface {
 	var j models.OptimizationJob
 	var countsJSON, startedAt string
 	var finishedAt sql.NullString
+	var scanID, jobErr, policyName sql.NullString
 	err := scanner.Scan(
-		&j.ID, &j.DryRun, &j.Status, &j.Policy, &j.ScanID,
-		&countsJSON, &startedAt, &finishedAt, &j.Error,
+		&j.ID, &j.DryRun, &j.Status, &policyName, &scanID,
+		&countsJSON, &startedAt, &finishedAt, &jobErr,
 	)
+	j.ScanID, j.Error, j.Policy = scanID.String, jobErr.String, policyName.String
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, providererr.NotFound("sqlite", "GetOptimizationJob", "")

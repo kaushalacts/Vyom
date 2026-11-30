@@ -212,3 +212,66 @@ func TestLatestReportableScan(t *testing.T) {
 		t.Errorf("scan id = %q", latest.ID)
 	}
 }
+
+func TestOptimizationJobAndManifest(t *testing.T) {
+	d := openTest(t)
+	ctx := context.Background()
+
+	// A job without a scan must store NULL, not "", or the foreign key fails.
+	loose := &models.OptimizationJob{DryRun: true, Status: models.OptimizationJobStatus("running"), StartedAt: time.Now().UTC()}
+	if err := d.CreateOptimizationJob(ctx, loose); err != nil {
+		t.Fatalf("job without scan: %v", err)
+	}
+
+	scan := newScan(t, d, models.ScanStatusCompleted, time.Now().UTC())
+	job := &models.OptimizationJob{DryRun: false, Status: models.OptimizationJobStatus("running"), Policy: "default",
+		ScanID: scan.ID, StartedAt: time.Now().UTC()}
+	if err := d.CreateOptimizationJob(ctx, job); err != nil {
+		t.Fatalf("CreateOptimizationJob: %v", err)
+	}
+	now := time.Now().UTC()
+	job.Status, job.FinishedAt = models.OptimizationJobStatus("completed"), &now
+	job.Counts.Written = 1
+	if err := d.UpdateOptimizationJob(ctx, job); err != nil {
+		t.Fatalf("UpdateOptimizationJob: %v", err)
+	}
+	got, err := d.GetOptimizationJob(ctx, job.ID)
+	if err != nil || got.ScanID != scan.ID || got.Counts.Written != 1 || got.FinishedAt == nil || got.Policy != "default" {
+		t.Fatalf("job = %+v, %v", got, err)
+	}
+	if lj, _ := d.GetOptimizationJob(ctx, loose.ID); lj.ScanID != "" || lj.Error != "" {
+		t.Errorf("loose job = %+v", lj)
+	}
+
+	entries := []models.ManifestEntry{
+		{JobID: job.ID, Asset: "products/hero.jpg", AssetID: "ast_1", StorageProvider: "prv_s", OriginalKey: "products/hero.jpg",
+			OptimizedKey: "products/hero.webp", OptimizedETag: "0x8DABC", ContentType: "image/webp", EncodedWidth: 1920, EncodedHeight: 1440,
+			OriginalSize: 900, OptimizedSize: 90, OriginalFormat: "jpeg", OptimizedFormat: "webp", SSIM: 0.97, PSNR: 38,
+			Operation: models.OpGenerateCopy, Status: models.ManifestStatusSuccess, Timestamp: now},
+		{JobID: job.ID, Asset: "a.png", OriginalFormat: "png", OptimizedFormat: "webp", Operation: models.OpSkipped,
+			Status: models.ManifestStatusSkipped, Reason: "SSIM below minimum", Timestamp: now},
+	}
+	if err := d.AppendManifest(ctx, entries); err != nil {
+		t.Fatalf("AppendManifest: %v", err)
+	}
+	m, err := d.GetManifest(ctx, job.ID)
+	if err != nil || len(m) != 2 {
+		t.Fatalf("manifest = %+v, %v", m, err)
+	}
+	e := m[0]
+	if e.OptimizedETag != "0x8DABC" || e.StorageProvider != "prv_s" || e.AssetID != "ast_1" || e.EncodedWidth != 1920 ||
+		e.ContentType != "image/webp" || e.Operation != models.OpGenerateCopy || e.DryRun {
+		t.Errorf("entry = %+v", e)
+	}
+	if m[1].Reason != "SSIM below minimum" || m[1].Status != models.ManifestStatusSkipped {
+		t.Errorf("entry 2 = %+v", m[1])
+	}
+
+	if _, err := d.ListOptimizationJobs(ctx, models.PageRequest{Sort: "id; DROP TABLE scans"}); !providererr.Is(err, providererr.KindConfiguration) {
+		t.Errorf("sort injection: %v", err)
+	}
+	page, err := d.ListOptimizationJobs(ctx, models.PageRequest{})
+	if err != nil || page.Page.Total != 2 {
+		t.Fatalf("list = %+v, %v", page, err)
+	}
+}

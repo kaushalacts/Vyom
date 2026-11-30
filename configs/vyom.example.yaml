@@ -41,6 +41,10 @@ optimization:
   dry_run: true                # VYOM_DRY_RUN (default true; --apply overrides)
   concurrency: 2               # VYOM_OPT_CONCURRENCY
   temp_dir: ""                 # VYOM_TEMP_DIR (empty = OS temp)
+  # Name of each optimized copy: {dir} {name} {ext} {key}. hero.jpg -> hero.webp
+  output_key_template: "{dir}{name}.{ext}"
+  # Cache-Control set on written copies (empty = none)
+  cache_control: ""
 
 # Provider configurations are stored in the database, not in this file.
 # Use `vyom provider add` to create them. Secrets are NEVER stored here;
