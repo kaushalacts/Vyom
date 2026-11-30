@@ -123,13 +123,16 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] Impact scoring with policy decisions and plain-language reasons; `vyom report` as text, JSON or CSV, with optional cost estimates
 - [x] REST API serves real results (`/api/v1/impacts`, `/assets`, `/scans`), scoped to the latest completed scan
 
-### Milestone 6 (Current)
+### Milestone 6
 - [x] Pure-Go optimizer (`internal/optimizer/imgopt`): JPEG/PNG/WebP in, WebP/JPEG/PNG out, EXIF orientation, resize to policy caps; WebP via libwebp transpiled to Go (no cgo)
 - [x] Quality gate on every candidate: SSIM and PSNR against the resized original, plus minimum size reduction
 - [x] `vyom optimize` (dry run by default), `--apply` writes new copies with create-only writes; manifest per job; `vyom optimize rollback` deletes only unchanged copies
 
+### Milestone 7 (Current)
+- [x] Calibration (`internal/calibrate`): per-conversion size ratios learned from measured encodes (median, with resize and quality factored out); `vyom calibrate` shows built-in vs measured
+- [x] Scans use an asset's own measured size when it was optimized at the current format and quality and is unchanged; reports state the projection basis
+
 ### Planned Milestones
-- **M7:** Quality calibration (per-format ratios from measured results, perceptual metrics)
 - **M8:** REST API completion
 - **M9:** Dashboard (React + TypeScript)
 - **M10:** Docker Compose, Prometheus metrics
@@ -337,6 +340,27 @@ The encoder is pure Go: WebP uses libwebp transpiled to Go
 ([gen2brain/webp](https://github.com/gen2brain/webp)), so builds need no cgo. If a system
 libwebp is installed it is used for speed; build with `-tags nodynamic` to always use the
 built-in encoder. Metadata (EXIF, ICC profiles) is not copied to the optimized image.
+
+## Calibration
+
+Scans project savings with per-format size ratios: the encoded/original size at quality 80
+without resizing (built in: JPEG->WebP 0.35, PNG->WebP 0.45, WebP->WebP 0.85). Real content
+varies widely, so every `vyom optimize` run, including dry runs, records measurements that
+make later scans more accurate:
+
+- **Exact measurements.** When an asset was optimized at the current policy's target format
+  and quality, and its blob is unchanged (same ETag), the next scan uses the measured size.
+  A measured quality-gate rejection means zero savings for that asset.
+- **Calibrated ratios.** Each measurement is turned back into a base ratio by dividing out
+  the resize (output/input pixel area) and the quality factor. Once a conversion has 5
+  samples, scans use the **median** instead of the built-in ratio. Rejected encodes count
+  too, so ratios are not biased towards images that compress well.
+
+`vyom calibrate` lists each conversion with its built-in ratio, measured median, middle 50%
+range and which one is in use. Reports show the basis of their savings figures, and
+`vyom scan --no-calibration` projects with the built-in ratios only.
+
+A practical loop: `vyom scan`, `vyom optimize --limit 50` (dry run), `vyom scan` again.
 
 ## Configuration
 

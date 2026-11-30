@@ -170,9 +170,16 @@ type ManifestEntry struct {
 	StorageProvider string `json:"storage_provider,omitempty"`
 	OptimizedETag   string `json:"optimized_etag,omitempty"`
 	ContentType     string `json:"content_type,omitempty"`
-	// EncodedWidth and EncodedHeight are the output dimensions.
-	EncodedWidth  int `json:"encoded_width,omitempty"`
-	EncodedHeight int `json:"encoded_height,omitempty"`
+	// EncodedWidth and EncodedHeight are the output dimensions;
+	// OriginalWidth and OriginalHeight the (EXIF-oriented) input dimensions.
+	EncodedWidth   int `json:"encoded_width,omitempty"`
+	EncodedHeight  int `json:"encoded_height,omitempty"`
+	OriginalWidth  int `json:"original_width,omitempty"`
+	OriginalHeight int `json:"original_height,omitempty"`
+	// Quality is the encoder quality used (0 when not applicable).
+	Quality int `json:"quality,omitempty"`
+	// OriginalETag is the source blob's ETag when it was measured.
+	OriginalETag string `json:"original_etag,omitempty"`
 	// OriginalHash and OptimizedHash are SHA-256 hex digests.
 	OriginalHash  string `json:"original_hash,omitempty"`
 	OptimizedHash string `json:"optimized_hash,omitempty"`

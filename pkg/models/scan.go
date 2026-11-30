@@ -122,6 +122,13 @@ type ScanCounts struct {
 	Requests int64 `json:"requests"`
 	// Warnings and Errors count recoverable and fatal problems.
 	Errors int64 `json:"errors"`
+	// Projection basis: assets whose savings come from a measured encode, and
+	// estimates that used ratios calibrated from CalibrationSamples encodes
+	// across CalibratedPairs format conversions.
+	MeasuredAssets     int64 `json:"measured_assets,omitempty"`
+	CalibratedAssets   int64 `json:"calibrated_assets,omitempty"`
+	CalibratedPairs    int64 `json:"calibrated_pairs,omitempty"`
+	CalibrationSamples int64 `json:"calibration_samples,omitempty"`
 }
 
 // Duration returns the scan duration, or 0 when still running.

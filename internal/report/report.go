@@ -119,10 +119,26 @@ func Build(ctx context.Context, db repository.DB, o Options) (*Report, error) {
 	}
 
 	r.Notes = []string{
-		"Savings are projections from the policy's format ratios and dimension caps, not measurements; the optimizer replaces them with measured results.",
+		"Savings are projections from format ratios and the policy's dimension caps, except where an optimize job measured the asset; 'vyom calibrate' shows the ratios in use.",
 		"Request counts are held constant: optimizing an image changes bytes per request, not how often it is requested.",
 	}
 	return r, nil
+}
+
+// basis explains what the savings figures rest on.
+func basis(c models.ScanCounts) string {
+	var parts []string
+	if c.MeasuredAssets > 0 {
+		parts = append(parts, fmt.Sprintf("%d asset(s) measured by optimize jobs", c.MeasuredAssets))
+	}
+	if c.CalibratedPairs > 0 {
+		parts = append(parts, fmt.Sprintf("ratios calibrated from %d measured encode(s) for %d format conversion(s)",
+			c.CalibrationSamples, c.CalibratedPairs))
+	}
+	if len(parts) == 0 {
+		return "built-in format ratios (run 'vyom optimize' to measure and calibrate)"
+	}
+	return strings.Join(parts, "; ") + "; built-in ratios elsewhere"
 }
 
 // MatchedShare is the share of media traffic matched to stored objects.
@@ -175,6 +191,7 @@ func (r *Report) WriteText(w io.Writer) error {
 		fmt.Fprintf(b, "  Estimated value      %s %.2f this window, about %s %.2f per 30 days (at %.4f/GB)\n",
 			r.Cost.Currency, r.Cost.Window, r.Cost.Currency, r.Cost.Per30Days, r.Cost.PerGB)
 	}
+	fmt.Fprintf(b, "  Projection basis     %s\n", basis(c))
 	var parts []string
 	for _, cl := range r.Classes {
 		if cl.Class.IsOpportunity() {

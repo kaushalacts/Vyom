@@ -8,8 +8,10 @@
 package analyzer
 
 import (
+	"fmt"
 	"sort"
 
+	"github.com/kaushalacts/vyom/internal/calibrate"
 	"github.com/kaushalacts/vyom/internal/policy"
 	"github.com/kaushalacts/vyom/pkg/models"
 )
@@ -36,6 +38,17 @@ type Summary struct {
 	// DimensionsUnknown counts opportunities whose projection excludes
 	// resizing because width and height could not be read.
 	DimensionsUnknown int64 `json:"dimensions_unknown"`
+	// Measured counts opportunities whose savings come from a measured
+	// encode of the same blob version; Calibrated counts estimates that used
+	// a calibrated ratio.
+	Measured   int64 `json:"measured"`
+	Calibrated int64 `json:"calibrated"`
+}
+
+// Options supply calibration to Analyze. The zero value uses built-in ratios
+// and no measurements.
+type Options struct {
+	Calibration *calibrate.Calibration
 }
 
 // SavingsPercent is projected savings as a share of delivered bytes.
@@ -46,31 +59,69 @@ func (s Summary) SavingsPercent() float64 {
 	return 100 * float64(s.PotentialSavings) / float64(s.BytesDelivered)
 }
 
+// noteCalibrated marks estimates that used a ratio learned from measurements.
+const noteCalibrated = "projection uses a ratio calibrated from measured encodes"
+
+func lookup(o Options, a models.Asset) (calibrate.Measurement, bool) {
+	if o.Calibration == nil {
+		return calibrate.Measurement{}, false
+	}
+	return o.Calibration.Lookup(a)
+}
+
 // noteDimensionsUnknown is added to the reasons of conservative projections.
 const noteDimensionsUnknown = "dimensions unknown: projection covers re-encoding only, not resizing"
 
-// Analyze scores assets under a policy. It is pure: no I/O, no clock.
+// Analyze scores assets under a policy with built-in ratios.
 func Analyze(assets []models.Asset, p models.OptimizationPolicy, w policy.Weights) Result {
+	return AnalyzeWith(assets, p, w, Options{})
+}
+
+// AnalyzeWith scores assets under a policy. It is pure: no I/O, no clock.
+//
+// Projections, most trusted first: a measured encode of the same blob
+// version at the policy's target format and quality; an estimate with a
+// calibrated ratio; an estimate with the built-in ratio.
+func AnalyzeWith(assets []models.Asset, p models.OptimizationPolicy, w policy.Weights, o Options) Result {
 	type plan struct {
-		projected int64
-		decision  policy.Decision
-		noDims    bool
+		projected  int64
+		decision   policy.Decision
+		noDims     bool
+		calibrated bool
+		measured   *calibrate.Measurement
+	}
+	var ratios policy.Ratios
+	if o.Calibration != nil {
+		ratios = o.Calibration.Ratios
+	}
+	quality := p.Images.Quality
+	if quality <= 0 {
+		quality = 80
 	}
 	plans := make([]plan, len(assets))
 	for i, a := range assets {
-		d := policy.Evaluate(p, a)
+		d := policy.EvaluateWith(p, a, ratios)
 		pl := plan{decision: d, projected: a.SizeBytes}
+		from := models.MediaFormat(a.Format)
+		target := policy.TargetFormat(p.Images, from)
 		if d.Opportunity() {
-			if est, ok := policy.EstimateEncodedSize(a, p.Images); ok {
+			if m, ok := lookup(o, a); ok && m.Target == target && m.Quality == quality {
+				pl.measured = &m
+				if !m.Rejected {
+					pl.projected = m.OptimizedSize
+				}
+			} else if est, ok := policy.EstimateEncodedSizeWith(a, p.Images, ratios); ok {
 				pl.projected = est
+				_, pl.calibrated, _ = ratios.Ratio(from, target)
 			} else if a.Width <= 0 || a.Height <= 0 {
 				// The policy caps dimensions but these are unknown. Project the
 				// re-encode alone: it understates savings rather than inventing
 				// a resize that may not happen.
 				img := p.Images
 				img.MaxWidth, img.MaxHeight = 0, 0
-				if est, ok := policy.EstimateEncodedSize(a, img); ok {
+				if est, ok := policy.EstimateEncodedSizeWith(a, img, ratios); ok {
 					pl.projected, pl.noDims = est, true
+					_, pl.calibrated, _ = ratios.Ratio(from, target)
 				}
 			}
 		}
@@ -100,7 +151,20 @@ func Analyze(assets []models.Asset, p models.OptimizationPolicy, w policy.Weight
 		imp := policy.ComputeImpact(a, plans[i].projected, p, totals, w)
 		imp.AssetID = a.ID
 		imp.ScanID = a.ScanID
-		imp.Reasons = append([]string{recommendation(plans[i].decision, imp)}, imp.Reasons...)
+		head := recommendation(plans[i].decision, imp)
+		if m := plans[i].measured; m != nil && m.Rejected {
+			head = "no action: a measured encode failed the quality gate (" + m.Reason + ")"
+		}
+		imp.Reasons = append([]string{head}, imp.Reasons...)
+		switch pl := plans[i]; {
+		case pl.measured != nil:
+			res.Summary.Measured++
+			imp.Reasons = append(imp.Reasons, fmt.Sprintf("measured by optimize job %s: %s -> %s, SSIM %.4f",
+				pl.measured.JobID, policy.FormatBytes(pl.measured.OriginalSize), policy.FormatBytes(pl.measured.OptimizedSize), pl.measured.SSIM))
+		case pl.calibrated && imp.PotentialSavings > 0:
+			res.Summary.Calibrated++
+			imp.Reasons = append(imp.Reasons, noteCalibrated)
+		}
 		if plans[i].noDims && imp.PotentialSavings > 0 {
 			imp.Reasons = append(imp.Reasons, noteDimensionsUnknown)
 			res.Summary.DimensionsUnknown++

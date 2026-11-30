@@ -74,6 +74,9 @@ type OptimizationRepo interface {
 	ListOptimizationJobs(ctx context.Context, p models.PageRequest) (*models.OptimizationJobPage, error)
 	AppendManifest(ctx context.Context, entries []models.ManifestEntry) error
 	GetManifest(ctx context.Context, jobID string) ([]models.ManifestEntry, error)
+	// ListMeasurements returns manifest entries that record a real encode
+	// (copies, dry runs and quality-gate rejections), newest first.
+	ListMeasurements(ctx context.Context) ([]models.ManifestEntry, error)
 }
 
 // PolicyRepo stores and queries optimization policies.

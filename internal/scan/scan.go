@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/kaushalacts/vyom/internal/analyzer"
+	"github.com/kaushalacts/vyom/internal/calibrate"
 	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/correlate"
 	"github.com/kaushalacts/vyom/internal/policy"
@@ -42,7 +43,10 @@ type Deps struct {
 	Probe      probe.Options
 	// SkipProbe disables dimension reads (no object downloads at all).
 	SkipProbe bool
-	Log       transport.Logger
+	// NoCalibration projects with the built-in ratios only, ignoring
+	// measurements from earlier optimize jobs.
+	NoCalibration bool
+	Log           transport.Logger
 	// Progress, when set, receives a line per stage for interactive output.
 	Progress func(stage models.ScanStage, msg string)
 	// Source records who started the scan ("cli", "api", ...).
@@ -56,6 +60,7 @@ type Outcome struct {
 	Learned     []correlate.LearnedMapping `json:"learned,omitempty"`
 	Analysis    analyzer.Summary           `json:"analysis"`
 	Probe       probe.Stats                `json:"probe"`
+	Calibration []calibrate.Pair           `json:"calibration,omitempty"`
 }
 
 // unmatchedWarnShare triggers a warning when this share of media bytes could
@@ -229,9 +234,22 @@ func (r *runner) run(ctx context.Context) error {
 		}
 	}
 
-	// 5. Impact.
+	// 5. Impact, calibrated by earlier optimize jobs' measurements.
 	r.stage(ctx, models.StageCalculateImpact, "Scoring impact")
-	an := analyzer.Analyze(assets, d.Policy, d.Weights)
+	var opts analyzer.Options
+	if !d.NoCalibration {
+		cal, err := calibrate.Load(ctx, d.DB, calibrate.Options{})
+		if err != nil {
+			return err
+		}
+		opts.Calibration = &cal
+		r.out.Calibration = cal.Pairs
+		job.Counts.CalibratedPairs = int64(cal.UsedPairs())
+		job.Counts.CalibrationSamples = int64(cal.Samples)
+	}
+	an := analyzer.AnalyzeWith(assets, d.Policy, d.Weights, opts)
+	job.Counts.MeasuredAssets = an.Summary.Measured
+	job.Counts.CalibratedAssets = an.Summary.Calibrated
 	r.out.Analysis = an.Summary
 	job.Counts.PotentialSavings = an.Summary.PotentialSavings
 	job.Counts.Opportunities = an.Summary.Opportunities
