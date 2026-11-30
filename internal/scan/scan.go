@@ -54,7 +54,7 @@ type Deps struct {
 	// OnCreated, when set, is called once the scan record exists, before any
 	// provider is contacted. The API uses it to return the scan ID at once.
 	OnCreated func(*models.ScanJob)
-	Now    func() time.Time
+	Now       func() time.Time
 }
 
 // Outcome is what a finished scan produced, beyond the persisted job.

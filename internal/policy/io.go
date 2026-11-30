@@ -5,8 +5,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 // LoadFromFile loads an OptimizationPolicy from a YAML file.

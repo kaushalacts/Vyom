@@ -80,15 +80,6 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
-// printTable prints a simple text table for the given rows.
-//
-// rows is a slice of maps or structs. For maps, keys are column headers.
-// For structs, exported field names are headers.
-func printTable(rows any) error {
-	// Simple implementation: just JSON for now, pretty table in Milestone 10.
-	return printJSON(rows)
-}
-
 // confirm prompts the user for yes/no confirmation.
 func confirm(prompt string) bool {
 	fmt.Fprint(os.Stderr, prompt+" [y/N]: ")
