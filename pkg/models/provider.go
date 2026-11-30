@@ -109,6 +109,9 @@ type SecretRefs struct {
 	AccountKeyEnv   string `json:"account_key_env,omitempty"`
 	SubscriptionEnv string `json:"subscription_env,omitempty"`
 	APIKeyEnv       string `json:"api_key_env,omitempty"`
+	// SASTokenEnv names a variable holding an Azure shared access signature
+	// (the query string, with or without a leading "?").
+	SASTokenEnv string `json:"sas_token_env,omitempty"`
 }
 
 // IsZero reports whether no secret reference is set.
@@ -118,7 +121,7 @@ func (s SecretRefs) IsZero() bool {
 
 // Names returns every referenced environment variable name.
 func (s SecretRefs) Names() []string {
-	all := []string{s.ClientTokenEnv, s.ClientSecretEnv, s.AccessTokenEnv, s.AccountKeyEnv, s.SubscriptionEnv, s.APIKeyEnv}
+	all := []string{s.ClientTokenEnv, s.ClientSecretEnv, s.AccessTokenEnv, s.AccountKeyEnv, s.SubscriptionEnv, s.APIKeyEnv, s.SASTokenEnv}
 	out := make([]string, 0, len(all))
 	for _, n := range all {
 		if n != "" {
