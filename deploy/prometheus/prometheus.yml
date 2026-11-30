@@ -1,0 +1,14 @@
+# Scrapes Vyom's /metrics. Vyom requires a token with the read scope:
+#   docker compose exec vyom /vyom token create --name prometheus --scope read \
+#     > deploy/prometheus/vyom-token
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  - job_name: vyom
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/vyom-token
+    static_configs:
+      - targets: ["vyom:8080"]

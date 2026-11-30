@@ -25,6 +25,7 @@ import (
 	"github.com/kaushalacts/vyom/internal/auth"
 	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/config"
+	"github.com/kaushalacts/vyom/internal/metrics"
 	"github.com/kaushalacts/vyom/internal/optimizer"
 	"github.com/kaushalacts/vyom/internal/optimizer/imgopt"
 	"github.com/kaushalacts/vyom/internal/providererr"
@@ -196,7 +197,7 @@ func newEnv(t *testing.T, authMode string) *env {
 	cfg := config.Default()
 	cfg.Server.Auth = authMode
 	cfg.Providers.CDN.ID, cfg.Providers.Storage.ID = cdnCfg.ID, stCfg.ID
-	s := New(Options{DB: db, Config: cfg, Opener: fakeOpener{cdn: f, store: store}})
+	s := New(Options{DB: db, Config: cfg, Opener: fakeOpener{cdn: f, store: store}, Metrics: metrics.New(db)})
 	hs := httptest.NewServer(s.Handler())
 	t.Cleanup(func() {
 		hs.Close()
@@ -552,5 +553,49 @@ func TestOpenAPIMatchesRoutes(t *testing.T) {
 	sort.Strings(extra)
 	if len(missing) > 0 || len(extra) > 0 {
 		t.Fatalf("undocumented routes: %v\ndocumented but not routed: %v", missing, extra)
+	}
+}
+
+func TestMetrics(t *testing.T) {
+	e := newEnv(t, "token")
+	if r := e.do("GET", "/metrics", "", nil); r.status != 401 {
+		t.Fatalf("/metrics without a token: %d", r.status)
+	}
+	r := e.do("POST", "/api/v1/scans", models.ScopeScan, map[string]any{})
+	if r.status != 202 {
+		t.Fatalf("scan: %d %s", r.status, r.body)
+	}
+	e.wait(r.header.Get("Location"))
+	e.do("GET", "/api/v1/scans/scn_nope", models.ScopeRead, nil)
+	e.do("GET", "/no/such/path/"+strings.Repeat("x", 20), models.ScopeRead, nil)
+
+	// The job's metrics are recorded when its goroutine returns, just after
+	// the scan record turns terminal; poll briefly.
+	var body string
+	for i := 0; i < 50; i++ {
+		body = string(e.do("GET", "/metrics", models.ScopeRead, nil).body)
+		if strings.Contains(body, `vyom_jobs_total{kind="scan",outcome="succeeded"} 1`) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	for _, want := range []string{
+		`vyom_jobs_total{kind="scan",outcome="succeeded"} 1`,
+		`vyom_jobs_running{kind="scan"} 0`,
+		`vyom_http_requests_total{code="202",method="POST",route="/api/v1/scans"} 1`,
+		`vyom_http_requests_total{code="404",method="GET",route="/api/v1/scans/{id}"} 1`,
+		`route="unmatched"`,
+		`vyom_latest_scan_bytes{kind="potential_savings"}`,
+		`vyom_latest_scan_assets{kind="matched"} 2`,
+		`vyom_latest_scan_partial 0`,
+		`vyom_build_info{`,
+		`go_goroutines`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/metrics lacks %s", want)
+		}
+	}
+	if strings.Contains(body, "scn_nope") || strings.Contains(body, "/no/such/path") {
+		t.Error("raw paths leaked into metric labels")
 	}
 }

@@ -40,3 +40,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Prometheus scrape token (created with vyom token create)
+deploy/prometheus/vyom-token

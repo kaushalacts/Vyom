@@ -20,8 +20,10 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/kaushalacts/vyom/cmd/vyom/cli"
 	"github.com/kaushalacts/vyom/internal/config"
@@ -39,6 +41,12 @@ func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version" || os.Args[1] == "-v") {
 		fmt.Println(version.Get().String())
 		os.Exit(0)
+	}
+
+	// healthcheck runs before config and database setup: container health
+	// probes must not migrate or lock the database.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck(os.Args[2:]))
 	}
 
 	// Bootstrap a minimal logger for early messages (before config loads).
@@ -89,4 +97,36 @@ func main() {
 		log.Error("command failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+// healthcheck probes a running server's /api/v1/health. It exists because
+// the container image has no shell or curl. Exit code 0 means healthy.
+//
+//	vyom healthcheck [--url http://127.0.0.1:8080/api/v1/health]
+func healthcheck(args []string) int {
+	port := os.Getenv("VYOM_SERVER_PORT")
+	if port == "" {
+		port = "8080"
+	}
+	url := "http://127.0.0.1:" + port + "/api/v1/health"
+	for i := 0; i < len(args); i++ {
+		if v, ok := strings.CutPrefix(args[i], "--url="); ok {
+			url = v
+		} else if args[i] == "--url" && i+1 < len(args) {
+			url = args[i+1]
+			i++
+		}
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get(url)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "unhealthy:", err)
+		return 1
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "unhealthy: HTTP", res.StatusCode)
+		return 1
+	}
+	return 0
 }

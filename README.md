@@ -151,13 +151,18 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] Write endpoints: start scans and optimize jobs (background, `202` + `Location`), rollback, providers, policies, provider checks, report (JSON/CSV), calibration
 - [x] OpenAPI 3.1 document at `/api/v1/openapi.yaml`, tested against the router; strict JSON, body limits, security headers
 
-### Milestone 9 (Current)
+### Milestone 9
 - [x] Dashboard built into the binary (`vyom serve`, then open `/`): overview, assets, scans, optimize jobs with manifests and rollback, calibration, settings
 - [x] No build step and no third-party code: one HTML page, one stylesheet, one script; strict Content-Security-Policy; light and dark themes
 
+### Milestone 10 (Current)
+- [x] Container image: static cgo-free binary on distroless, non-root, multi-arch (amd64, arm64), base images pinned by digest, built-in health check
+- [x] `compose.yaml`: hardened Vyom service (read-only, no capabilities) and an optional Prometheus profile
+- [x] Prometheus metrics at `/metrics`: HTTP, background jobs, latest-scan savings, build info, Go and process metrics
+- [x] CI builds and runs the image on every pull request; tagged releases publish binaries with checksums and an image on ghcr.io with SBOM and provenance attestations
+- [x] CI/CD (previously M11): lint, race tests, vulnerability and secret scanning on every pull request
+
 ### Planned Milestones
-- **M10:** Docker Compose, Prometheus metrics
-- **M11:** GitHub Action for CI/CD
 - **M12:** Helm chart / Kubernetes
 
 ## Quick Start
@@ -501,6 +506,62 @@ vyom/
 ├── deployments/        # Docker, Helm (future)
 └── docs/               # Documentation (future)
 ```
+
+## Run with Docker
+
+The image is a static binary on distroless, running as a non-root user with the database on
+the `/data` volume.
+
+```bash
+docker run -d --name vyom -p 127.0.0.1:8080:8080 -v vyom-data:/data \
+  --env-file .env ghcr.io/kaushalacts/vyom:latest
+docker exec vyom /vyom token create --name me --scope admin   # sign in to the dashboard with it
+docker exec vyom /vyom provider add storage azure_blob --name prod \
+  --option account=<account> --option container=<container> --credential account_key_env=VYOM_AZURE_KEY
+```
+
+Or with Compose (`compose.yaml`), which also hardens the container (read-only filesystem, all
+capabilities dropped, `no-new-privileges`):
+
+```bash
+cp .env.example .env          # fill in only the credentials you use
+docker compose up -d
+docker compose exec vyom /vyom token create --name me --scope admin
+```
+
+Configuration comes from environment variables (`VYOM_*`) or a `vyom.yaml` mounted at
+`/data/vyom.yaml`. Inside a container the server listens on all interfaces, so API tokens stay
+required; publish the port only on `127.0.0.1` or behind a TLS-terminating proxy. The image's
+health check runs `vyom healthcheck`, which needs no shell.
+
+## Metrics
+
+`/metrics` serves Prometheus metrics to a token with the `read` scope:
+
+| Metric | What it measures |
+|---|---|
+| `vyom_http_requests_total`, `vyom_http_request_duration_seconds` | Requests and latency by method, route pattern and status |
+| `vyom_jobs_total`, `vyom_job_duration_seconds`, `vyom_jobs_running` | Scans, optimize jobs and rollbacks started through the API, by outcome |
+| `vyom_latest_scan_bytes{kind}` | CDN, media, matched and potential-savings bytes of the latest completed scan |
+| `vyom_latest_scan_assets{kind}`, `vyom_latest_scan_partial`, `vyom_latest_scan_finished_timestamp_seconds` | Assets and opportunities, partial flag, freshness |
+| `vyom_build_info`, `go_*`, `process_*` | Version, runtime and process |
+
+Labels use route patterns (`/api/v1/scans/{id}`), never raw paths, so the series count stays
+bounded. The scan gauges are read from the database at scrape time, so they include scans run
+from the CLI. To scrape with Compose:
+
+```bash
+docker compose exec vyom /vyom token create --name prometheus --scope read > deploy/prometheus/vyom-token
+docker compose --profile monitoring up -d     # Prometheus on http://127.0.0.1:9090
+```
+
+## Releases
+
+Pushing a version tag (`git tag v0.2.0 && git push origin v0.2.0`) runs `.github/workflows/release.yml`:
+tests, then `vyom_<version>_<os>_<arch>` archives for Linux, macOS and Windows on amd64 and
+arm64 with `SHA256SUMS` on the GitHub Release, and a multi-arch image on
+`ghcr.io/kaushalacts/vyom` tagged `<version>`, `<major>.<minor>` and `latest`, with an SBOM
+and build provenance attached.
 
 ## Dashboard
 

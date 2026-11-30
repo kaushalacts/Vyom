@@ -1,0 +1,17 @@
+# Only what the build needs goes into the build context.
+.git
+.github
+docs
+*.md
+!README.md
+vyom
+dist/
+**/*.db
+**/*.db-*
+**/vyom.yaml
+.env
+.env.*
+**/*.pem
+**/*.key
+.edgerc
+deploy/prometheus/vyom-token
