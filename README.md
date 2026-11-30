@@ -109,12 +109,15 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] Auth via account key, SAS token, or Microsoft Entra ID (`az login`, managed identity, workload identity)
 - [x] `vyom doctor` connectivity check; `vyom provider objects <id>` to browse a container
 
-### Milestone 3 (Current)
+### Milestone 3
 - [x] Akamai connector (`internal/cdn/akamai`): per-URL edge bytes and hits from the Reporting API, EdgeGrid-signed
 - [x] `vyom doctor` connectivity check for Akamai; `vyom provider traffic <id>` shows top URLs by bytes
 
+### Milestone 4 (Current)
+- [x] Correlation engine (`internal/correlate`): maps CDN URLs to storage objects with rules, direct matching, and per-host mappings learned from the data
+- [x] `vyom correlate` previews coverage, learned mappings (as paste-ready rules), top assets and unmatched URLs
+
 ### Planned Milestones
-- **M4:** Correlation engine
 - **M5:** Impact analysis & reports
 - **M6:** Image optimization (libvips)
 - **M7:** Quality validation (SSIM, PSNR)
@@ -222,6 +225,52 @@ URL dimension; the newer v2 traffic reports aggregate by CP code or hostname.
 - URL reports return at most the **top 25,000 URLs** per window. When a window hits that cap, Vyom keeps what it got and marks the result partial; use shorter windows or split CP codes across providers.
 - Data is kept for **92 days**, at day granularity.
 - The API allows 120 requests per minute per account; Vyom retries 429 and 5xx responses with backoff.
+
+## Correlation
+
+Correlation answers "which stored object is this CDN URL?". CDN URLs and storage keys
+rarely match exactly, so Vyom resolves each URL in three steps:
+
+1. **Rules** from the `correlation:` section of `vyom.yaml`, first match wins.
+2. **Direct**: the URL path is the storage key (`/products/a.jpg` → `products/a.jpg`).
+3. **Learned** (on by default): for each hostname, Vyom finds stored objects with the same
+   file name, works out which path prefix the CDN adds or removes, and accepts the mapping
+   once at least two URLs agree (or one URL shares a directory as well as the file name).
+   A mapping that fails on most URLs whose file name exists elsewhere is rejected as coincidence.
+
+Query strings are ignored and URL variants (`?v=2`, `?imwidth=300`, several hostnames) are
+added together into one asset. Non-media URLs (html, js, css…) are skipped. Paths without
+a file extension are still matched, because many image services use IDs.
+
+```bash
+./vyom correlate --cdn <cdn-id> --storage <storage-id> [--storage <id>...] --from 2026-11-01 --to 2026-11-29
+```
+
+It reports how much of the media traffic was matched, the learned mappings as YAML you can
+pin, the top assets, and unmatched URLs with a reason (`no_object`, `low_confidence`,
+`ambiguous`).
+
+**Rules** cover layouts that file names can't reveal:
+
+```yaml
+correlation:
+  case_insensitive: false   # true if /Photo.JPG and photo.jpg are the same object
+  auto_detect: true         # learn per-host mappings
+  rules:
+    # CDN path prefix -> storage key prefix
+    - hosts: ["images.example.com", "*.cdn.example.com"]
+      path_prefix: /assets
+      key_prefix: media/
+    # Resizing service with options in the path
+    - name: cloudflare-images
+      path_regex: '^/cdn-cgi/image/[^/]+/(?P<key>.+)$'
+    # Original path in a query parameter (e.g. Next.js image optimizer)
+    - name: next-image
+      query_param: url
+    # Several containers: send each host to its own storage provider
+    - hosts: ["eu.example.com"]
+      storage: prv_eu_storage_id
+```
 
 ## Configuration
 

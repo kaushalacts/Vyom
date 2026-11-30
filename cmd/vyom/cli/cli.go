@@ -55,6 +55,7 @@ Quick start:
 	root.AddCommand(newConfigCmd(log, cfg))
 	root.AddCommand(newProviderCmd(log, db, cfg))
 	root.AddCommand(newPolicyCmd(log, db))
+	root.AddCommand(newCorrelateCmd(log, db, cfg))
 	root.AddCommand(newScanCmd(log, db, cfg))
 	root.AddCommand(newReportCmd(log, db, cfg))
 	root.AddCommand(newOptimizeCmd(log, db, cfg))

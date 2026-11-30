@@ -9,10 +9,11 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/kaushalacts/vyom/internal/correlate"
 	"github.com/kaushalacts/vyom/internal/logging"
 	"github.com/kaushalacts/vyom/internal/policy"
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 // Config is Vyom's complete runtime configuration.
@@ -42,6 +43,9 @@ type Config struct {
 
 	// Optimization
 	Optimization OptimizationConfig `yaml:"optimization" json:"optimization"`
+
+	// Correlation maps CDN URLs to storage keys (rules + auto-detection).
+	Correlation correlate.Config `yaml:"correlation" json:"correlation"`
 
 	// File path this config was loaded from (populated by Load)
 	SourcePath string `yaml:"-" json:"-"`
@@ -258,6 +262,10 @@ func (c Config) Validate() error {
 
 	if strings.TrimSpace(c.Policy.Name) == "" {
 		errs.Addf("policy.name", "must not be empty")
+	}
+
+	if err := c.Correlation.Validate(); err != nil {
+		errs.Addf("correlation", "%v", err)
 	}
 
 	if c.Optimization.Concurrency <= 0 {

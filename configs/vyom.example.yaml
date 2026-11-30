@@ -71,3 +71,16 @@ optimization:
 #       container: "media"
 #     credentials:
 #       account_key_env: "VYOM_AZURE_ACCOUNT_KEY"
+
+# Correlation: how CDN URLs map to storage keys. Usually no rules are needed;
+# `vyom correlate` learns per-host mappings and prints them as rules to pin here.
+# correlation:
+#   auto_detect: true
+#   case_insensitive: false
+#   include_non_media: false
+#   rules:
+#     - hosts: ["images.example.com"]
+#       path_prefix: /assets
+#       key_prefix: media/
+#     - name: resize-service
+#       path_regex: '^/cdn-cgi/image/[^/]+/(?P<key>.+)$'

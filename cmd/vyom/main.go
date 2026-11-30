@@ -21,6 +21,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/kaushalacts/vyom/cmd/vyom/cli"
 	"github.com/kaushalacts/vyom/internal/config"
@@ -28,6 +29,9 @@ import (
 	"github.com/kaushalacts/vyom/internal/repository/sqlite"
 	"github.com/kaushalacts/vyom/internal/version"
 )
+
+// defaultConfigFile is loaded when --config is not given and it exists.
+const defaultConfigFile = "vyom.yaml"
 
 func main() {
 	// Version is printed before any config is loaded, so it works even with
@@ -44,16 +48,21 @@ func main() {
 		Service: "vyom",
 	})
 
-	// Load configuration.
+	// Load configuration: --config/-c, else ./vyom.yaml when it exists.
 	cfgPath := ""
 	for i, arg := range os.Args {
-		if arg == "--config" && i+1 < len(os.Args) {
+		if (arg == "--config" || arg == "-c") && i+1 < len(os.Args) {
 			cfgPath = os.Args[i+1]
 			break
 		}
-		if arg == "-c" && i+1 < len(os.Args) {
-			cfgPath = os.Args[i+1]
+		if v, ok := strings.CutPrefix(arg, "--config="); ok {
+			cfgPath = v
 			break
+		}
+	}
+	if cfgPath == "" {
+		if _, err := os.Stat(defaultConfigFile); err == nil {
+			cfgPath = defaultConfigFile
 		}
 	}
 	cfg, err := config.Load(cfgPath)

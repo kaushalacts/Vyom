@@ -129,7 +129,7 @@ func MediaFromPath(p string) MediaFormat {
 // unknown values so that traffic breakdown never loses rows.
 func KindForFormat(format string) MediaKind {
 	switch MediaFormat(strings.ToLower(strings.TrimSpace(format))) {
-	case FormatJPEG, FormatPNG, FormatWebP:
+	case FormatJPEG, FormatPNG, FormatWebP, "gif", "avif", "svg", "svg+xml", "heic", "heif", "jxl", "bmp", "tif", "tiff", "ico":
 		return KindImage
 	case "mp4", "webm", "mov", "m4v", "mkv", "m3u8", "ts", "mpeg", "mpg":
 		return KindVideo
