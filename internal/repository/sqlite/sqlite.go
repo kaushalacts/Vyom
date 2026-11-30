@@ -12,6 +12,7 @@ import (
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/migrations"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 // Querier is the common interface for *sql.DB and *sql.Tx.
@@ -36,7 +37,10 @@ func New(path string) (*DB, error) {
 	if path == "" {
 		path = ":memory:"
 	}
-	dsn := fmt.Sprintf("file:%s?_fk=1&_busy_timeout=5000&_journal_mode=WAL", path)
+	// modernc.org/sqlite takes connection pragmas as _pragma=name(value);
+	// the _fk/_busy_timeout spellings belong to a different driver and are
+	// silently ignored here.
+	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, providererr.Wrap(err, "sqlite", "Open", providererr.KindConfiguration)
@@ -133,6 +137,23 @@ func (d *DB) Close() error {
 	return nil
 }
 
+// inTx runs fn in the caller's transaction when d is already transactional
+// (inside Tx), or in a new one otherwise.
+func (d *DB) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	if tx, ok := d.q.(*sql.Tx); ok {
+		return fn(tx)
+	}
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return providererr.Wrap(err, "sqlite", "begin", providererr.KindInternal)
+	}
+	if err := fn(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
 func (d *DB) Tx(ctx context.Context, fn func(repository.DB) error) error {
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -157,4 +178,28 @@ func (d *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.
 
 func (d *DB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	return d.q.QueryRowContext(ctx, query, args...)
+}
+
+// orderBy builds an ORDER BY clause from a page request. Sort fields are
+// interpolated into SQL, so only allow-listed column names are accepted.
+func orderBy(p models.PageRequest, allowed []string, def string) (string, error) {
+	if p.Sort == "" {
+		return def, nil
+	}
+	ok := false
+	for _, a := range allowed {
+		if p.Sort == a {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return "", providererr.Configuration("sqlite", "sort",
+			fmt.Sprintf("cannot sort by %q; allowed: %s", p.Sort, strings.Join(allowed, ", ")))
+	}
+	dir := "DESC"
+	if p.Order == models.SortAsc {
+		dir = "ASC"
+	}
+	return p.Sort + " " + dir, nil
 }

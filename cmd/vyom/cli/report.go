@@ -9,53 +9,49 @@ import (
 	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/internal/report"
 	"github.com/kaushalacts/vyom/internal/repository"
+	"github.com/kaushalacts/vyom/internal/version"
 )
 
 func newReportCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra.Command {
+	var (
+		scanID, format string
+		limit          int
+	)
 	cmd := &cobra.Command{
 		Use:   "report",
-		Short: "Generate reports from scan results",
-		Long: `Generate reports from completed scans.
+		Short: "Show a scan's top bandwidth consumers and projected savings",
+		Long: `Report the results of a saved scan: traffic matched to storage, projected
+savings, and the assets ranked by priority.
 
-Reports show:
-- Top bandwidth contributors
-- Optimization opportunities
-- Projected savings
-- Cost estimates (if pricing configured)`,
+Formats: text (default), json, csv. CSV lists the ranked assets only and is
+safe to open in a spreadsheet. Set pricing.bandwidth_per_gb in vyom.yaml to
+see the estimated value of the savings.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := cmd.Context()
-
-			scanID, _ := cmd.Flags().GetString("scan")
-
-			fmt.Fprintln(os.Stderr, "VYOM REPORT")
-			fmt.Fprintln(os.Stderr, "===========")
-
-			if scanID == "" {
-				// Use latest scan
-				latest, err := db.LatestScan(ctx)
-				if providererr.Is(err, providererr.KindNotFound) {
-					latest, err = nil, nil
-				}
-				if err != nil {
-					return providererr.Wrap(err, "cli", "report:latest", providererr.KindInternal)
-				}
-				if latest == nil {
-					fmt.Fprintln(os.Stderr, "No scans found. Run 'vyom scan' first.")
-					return nil
-				}
-				scanID = latest.ID
+			if jsonFlag(cmd) {
+				format = "json"
 			}
-
-			// Milestone 1: report generation not implemented
-			fmt.Fprintln(os.Stderr, "\nReport generation not yet implemented in Milestone 1.")
-			fmt.Fprintln(os.Stderr, "This will be functional in Milestone 6+.")
-
-			return nil
+			r, err := report.Build(cmd.Context(), db, report.Options{
+				ScanID: scanID, Limit: limit, Pricing: cfg.Pricing, VyomVersion: version.Get().Version,
+			})
+			if err != nil {
+				return err
+			}
+			switch format {
+			case "text", "":
+				return r.WriteText(os.Stdout)
+			case "json":
+				return r.WriteJSON(os.Stdout)
+			case "csv":
+				return r.WriteCSV(os.Stdout)
+			default:
+				return providererr.Configuration("cli", "report", fmt.Sprintf("unknown format %q (text, json, csv)", format))
+			}
 		},
 	}
-	cmd.Flags().String("scan", "", "scan ID (default: latest)")
-	cmd.Flags().String("format", "text", "output format (text, json, csv)")
-	cmd.Flags().Int("limit", 20, "number of top assets to show")
+	cmd.Flags().StringVar(&scanID, "scan", "", "scan ID (default: latest completed scan)")
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text, json, csv")
+	cmd.Flags().IntVar(&limit, "limit", 20, "number of top assets to include")
 	return cmd
 }

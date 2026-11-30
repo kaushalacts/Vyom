@@ -5,16 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/kaushalacts/vyom/internal/logging"
+	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/version"
 	"github.com/kaushalacts/vyom/pkg/models"
-	"github.com/kaushalacts/vyom/internal/providererr"
 )
 
 func RegisterRoutes(r chi.Router, log *logging.Logger, db repository.DB, cfg interface{}) {
@@ -73,10 +74,40 @@ func versionHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(info)
 }
 
+// scanIDFor returns ?scan_id=, or the latest reportable scan. Assets and
+// impacts belong to a scan; mixing scans would double-count traffic.
+func scanIDFor(r *http.Request, db repository.DB) (string, error) {
+	if id := r.URL.Query().Get("scan_id"); id != "" {
+		if _, err := db.GetScan(r.Context(), id); err != nil {
+			if providererr.Is(err, providererr.KindNotFound) {
+				return "", providererr.NotFound("api", "scan", id)
+			}
+			return "", err
+		}
+		return id, nil
+	}
+	s, err := db.LatestReportableScan(r.Context())
+	if err != nil {
+		if providererr.Is(err, providererr.KindNotFound) {
+			return "", providererr.NotFound("api", "scan", "no completed scan yet; run 'vyom scan'")
+		}
+		return "", err
+	}
+	return s.ID, nil
+}
+
 func listAssetsHandler(db repository.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		page := parsePageRequest(r)
+		page, err := parsePageRequest(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
 		filter := parseAssetFilter(r)
+		if filter.ScanID, err = scanIDFor(r, db); err != nil {
+			writeError(w, err)
+			return
+		}
 		result, err := db.ListAssets(r.Context(), filter, page)
 		if err != nil {
 			writeError(w, err)
@@ -100,8 +131,17 @@ func getAssetHandler(db repository.DB) http.HandlerFunc {
 
 func listImpactsHandler(db repository.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		page := parsePageRequest(r)
-		result, err := db.ListImpacts(r.Context(), page)
+		page, err := parsePageRequest(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		scanID, err := scanIDFor(r, db)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		result, err := db.ListImpacts(r.Context(), scanID, page)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -114,9 +154,19 @@ func topImpactsHandler(db repository.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := 20
 		if l := r.URL.Query().Get("limit"); l != "" {
-			fmt.Sscanf(l, "%d", &limit)
+			n, err := strconv.Atoi(l)
+			if err != nil || n < 1 || n > models.MaxPageLimit {
+				writeError(w, providererr.Configuration("api", "limit", fmt.Sprintf("limit must be 1-%d", models.MaxPageLimit)))
+				return
+			}
+			limit = n
 		}
-		impacts, err := db.TopImpacts(r.Context(), limit)
+		scanID, err := scanIDFor(r, db)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		impacts, err := db.TopImpacts(r.Context(), scanID, limit)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -127,7 +177,11 @@ func topImpactsHandler(db repository.DB) http.HandlerFunc {
 
 func listScansHandler(db repository.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		page := parsePageRequest(r)
+		page, err := parsePageRequest(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
 		result, err := db.ListScans(r.Context(), page)
 		if err != nil {
 			writeError(w, err)
@@ -156,17 +210,17 @@ func latestScanHandler(db repository.DB) http.HandlerFunc {
 			writeError(w, err)
 			return
 		}
-		if scan == nil {
-			http.NotFound(w, r)
-			return
-		}
 		writeJSON(w, scan)
 	}
 }
 
 func listOptimizationsHandler(db repository.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		page := parsePageRequest(r)
+		page, err := parsePageRequest(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
 		result, err := db.ListOptimizationJobs(r.Context(), page)
 		if err != nil {
 			writeError(w, err)
@@ -246,24 +300,32 @@ func getProviderHandler(db repository.DB) http.HandlerFunc {
 	}
 }
 
-func parsePageRequest(r *http.Request) models.PageRequest {
-	limit := 50
-	offset := 0
-	fmt.Sscanf(r.URL.Query().Get("limit"), "%d", &limit)
-	fmt.Sscanf(r.URL.Query().Get("offset"), "%d", &offset)
-	sort := r.URL.Query().Get("sort")
-	order := r.URL.Query().Get("order")
-	return models.PageRequest{Limit: limit, Offset: offset, Sort: sort, Order: models.SortOrder(order)}
+func parsePageRequest(r *http.Request) (models.PageRequest, error) {
+	q := r.URL.Query()
+	p := models.PageRequest{Limit: models.DefaultPageLimit, Sort: q.Get("sort"), Order: models.SortOrder(q.Get("order"))}
+	for name, dst := range map[string]*int{"limit": &p.Limit, "offset": &p.Offset} {
+		if v := q.Get(name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return p, providererr.Configuration("api", name, name+" must be a non-negative integer")
+			}
+			*dst = n
+		}
+	}
+	if err := p.Validate(); err != nil {
+		return p, providererr.Configuration("api", "page", err.Error())
+	}
+	return p, nil
 }
 
 func parseAssetFilter(r *http.Request) models.AssetFilter {
 	return models.AssetFilter{
-		ScanID:           r.URL.Query().Get("scan_id"),
-		CDNProvider:      r.URL.Query().Get("cdn_provider"),
-		StorageProvider:  r.URL.Query().Get("storage_provider"),
-		Format:           r.URL.Query().Get("format"),
-		Kind:             r.URL.Query().Get("kind"),
-		Search:           r.URL.Query().Get("search"),
+		ScanID:          r.URL.Query().Get("scan_id"),
+		CDNProvider:     r.URL.Query().Get("cdn_provider"),
+		StorageProvider: r.URL.Query().Get("storage_provider"),
+		Format:          r.URL.Query().Get("format"),
+		Kind:            r.URL.Query().Get("kind"),
+		Search:          r.URL.Query().Get("search"),
 	}
 }
 

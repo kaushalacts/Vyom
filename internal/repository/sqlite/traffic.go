@@ -17,11 +17,8 @@ func (d *DB) UpsertTrafficBatch(ctx context.Context, records []models.TrafficRec
 	if len(records) == 0 {
 		return nil
 	}
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return providererr.Wrap(err, "sqlite", "UpsertTraffic:begin", providererr.KindInternal)
-	}
-	stmt, err := tx.PrepareContext(ctx, `
+	return d.inTx(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO traffic_records (id, url, requests, bytes_delivered, start_time, end_time,
 			content_type, format, status_code, country, provider, scan_id, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -33,24 +30,23 @@ func (d *DB) UpsertTrafficBatch(ctx context.Context, records []models.TrafficRec
 			status_code = excluded.status_code,
 			country = excluded.country
 	`)
-	if err != nil {
-		_ = tx.Rollback()
-		return providererr.Wrap(err, "sqlite", "UpsertTraffic:prepare", providererr.KindInternal)
-	}
-	defer stmt.Close()
-
-	now := time.Now().UTC().Format(time.RFC3339)
-	for _, r := range records {
-		id := models.NewID(models.PrefixTrafficRecord)
-		_, err := stmt.ExecContext(ctx, id, r.URL, r.Requests, r.BytesDelivered,
-			r.StartTime.UTC().Format(time.RFC3339), r.EndTime.UTC().Format(time.RFC3339),
-			r.ContentType, r.Format, r.StatusCode, r.Country, r.Provider, r.ScanID, now)
 		if err != nil {
-			_ = tx.Rollback()
-			return providererr.Wrap(err, "sqlite", "UpsertTraffic:exec", providererr.KindInternal)
+			return providererr.Wrap(err, "sqlite", "UpsertTraffic:prepare", providererr.KindInternal)
 		}
-	}
-	return tx.Commit()
+		defer stmt.Close()
+
+		now := time.Now().UTC().Format(time.RFC3339)
+		for _, r := range records {
+			id := models.NewID(models.PrefixTrafficRecord)
+			_, err := stmt.ExecContext(ctx, id, r.URL, r.Requests, r.BytesDelivered,
+				r.StartTime.UTC().Format(time.RFC3339), r.EndTime.UTC().Format(time.RFC3339),
+				r.ContentType, r.Format, r.StatusCode, r.Country, r.Provider, r.ScanID, now)
+			if err != nil {
+				return providererr.Wrap(err, "sqlite", "UpsertTraffic:exec", providererr.KindInternal)
+			}
+		}
+		return nil
+	})
 }
 
 func (d *DB) ListTraffic(ctx context.Context, p models.PageRequest) (*models.TrafficPage, error) {

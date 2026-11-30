@@ -15,6 +15,8 @@ import (
 // AssetRepo stores and queries assets.
 type AssetRepo interface {
 	UpsertAsset(ctx context.Context, a *models.Asset) error
+	// UpsertAssetBatch writes assets in one transaction, assigning IDs in place.
+	UpsertAssetBatch(ctx context.Context, assets []models.Asset) error
 	GetAsset(ctx context.Context, id string) (*models.Asset, error)
 	ListAssets(ctx context.Context, f models.AssetFilter, p models.PageRequest) (*models.AssetPage, error)
 	CountAssets(ctx context.Context, f models.AssetFilter) (int64, error)
@@ -42,8 +44,12 @@ type ObjectRepo interface {
 // ImpactRepo stores and queries asset impact scores.
 type ImpactRepo interface {
 	UpsertImpactBatch(ctx context.Context, impacts []models.AssetImpact) error
-	ListImpacts(ctx context.Context, p models.PageRequest) (*models.ImpactPage, error)
-	TopImpacts(ctx context.Context, limit int) ([]models.AssetImpact, error)
+	// ListImpacts and TopImpacts are scoped to one scan: impacts are relative
+	// to their scan's corpus and are not comparable across scans.
+	ListImpacts(ctx context.Context, scanID string, p models.PageRequest) (*models.ImpactPage, error)
+	TopImpacts(ctx context.Context, scanID string, limit int) ([]models.AssetImpact, error)
+	// ImpactSummary aggregates one scan's impacts by class, highest class first.
+	ImpactSummary(ctx context.Context, scanID string) ([]models.ClassSummary, error)
 	ImpactsByAsset(ctx context.Context, assetID string) ([]models.AssetImpact, error)
 	DeleteImpactsByScan(ctx context.Context, scanID string) (int64, error)
 }
@@ -55,6 +61,9 @@ type ScanRepo interface {
 	GetScan(ctx context.Context, id string) (*models.ScanJob, error)
 	ListScans(ctx context.Context, p models.PageRequest) (*models.ScanPage, error)
 	LatestScan(ctx context.Context) (*models.ScanJob, error)
+	// LatestReportableScan returns the newest completed or partial scan, the
+	// default for reports and the API. Not found when there is none.
+	LatestReportableScan(ctx context.Context) (*models.ScanJob, error)
 }
 
 // OptimizationRepo stores and queries optimization jobs and manifests.
