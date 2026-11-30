@@ -3,15 +3,13 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/kaushalacts/vyom/internal/repository"
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 // AssetRepo implementation
@@ -94,7 +92,7 @@ func (d *DB) ListAssets(ctx context.Context, f models.AssetFilter, p models.Page
 	}
 	defer rows.Close()
 
-	var items []models.Asset
+	items := []models.Asset{}
 	for rows.Next() {
 		a, err := scanAsset(rows)
 		if err != nil {

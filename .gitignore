@@ -1,0 +1,9 @@
+# Build output
+/vyom
+/dist/
+
+# Local runtime files created by `vyom init`
+/vyom.yaml
+/vyom.db
+/vyom.db-*
+*.db-journal

@@ -21,6 +21,9 @@ import (
 // Level is Vyom's log level vocabulary.
 type Level = slog.Level
 
+// Logger is the structured logger type returned by New.
+type Logger = slog.Logger
+
 // Log levels.
 const (
 	LevelDebug = slog.LevelDebug

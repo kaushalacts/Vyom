@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -9,9 +8,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kaushalacts/vyom/internal/logging"
+	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/pkg/models"
-	"github.com/kaushalacts/vyom/internal/providererr"
 )
 
 func newProviderCmd(log *logging.Logger, db repository.DB) *cobra.Command {

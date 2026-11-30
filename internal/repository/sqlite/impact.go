@@ -8,9 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kaushalacts/vyom/internal/repository"
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 func (d *DB) UpsertImpactBatch(ctx context.Context, impacts []models.AssetImpact) error {
@@ -88,7 +87,7 @@ func (d *DB) ListImpacts(ctx context.Context, p models.PageRequest) (*models.Imp
 	}
 	defer rows.Close()
 
-	var items []models.AssetImpact
+	items := []models.AssetImpact{}
 	for rows.Next() {
 		i, err := scanImpact(rows)
 		if err != nil {
@@ -116,7 +115,7 @@ func (d *DB) TopImpacts(ctx context.Context, limit int) ([]models.AssetImpact, e
 	}
 	defer rows.Close()
 
-	var items []models.AssetImpact
+	items := []models.AssetImpact{}
 	for rows.Next() {
 		i, err := scanImpact(rows)
 		if err != nil {
@@ -140,7 +139,7 @@ func (d *DB) ImpactsByAsset(ctx context.Context, assetID string) ([]models.Asset
 	}
 	defer rows.Close()
 
-	var items []models.AssetImpact
+	items := []models.AssetImpact{}
 	for rows.Next() {
 		i, err := scanImpact(rows)
 		if err != nil {

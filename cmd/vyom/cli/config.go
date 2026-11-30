@@ -8,7 +8,6 @@ import (
 
 	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
-	"github.com/kaushalacts/vyom/internal/providererr"
 )
 
 func newConfigCmd(log *logging.Logger, cfg config.Config) *cobra.Command {
@@ -17,18 +16,9 @@ func newConfigCmd(log *logging.Logger, cfg config.Config) *cobra.Command {
 		Short: "Manage configuration",
 		Long:  `View and validate the current configuration.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sub, _ := cmd.Flags().GetString("subcommand")
-			switch sub {
-			case "show":
-				return showConfig(cmd, cfg)
-			case "validate":
-				return validateConfig(cmd, cfg)
-			default:
-				return cmd.Help()
-			}
+			return cmd.Help()
 		},
 	}
-	cmd.Flags().String("subcommand", "", "subcommand (show, validate)")
 	cmd.AddCommand(newConfigShowCmd(log, cfg))
 	cmd.AddCommand(newConfigValidateCmd(log, cfg))
 	return cmd

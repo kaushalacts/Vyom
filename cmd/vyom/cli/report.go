@@ -1,15 +1,15 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
-	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/internal/repository"
 )
 
 func newReportCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra.Command {
@@ -27,8 +27,6 @@ Reports show:
 			ctx := cmd.Context()
 
 			scanID, _ := cmd.Flags().GetString("scan")
-			format, _ := cmd.Flags().GetString("format")
-			limit, _ := cmd.Flags().GetInt("limit")
 
 			fmt.Fprintln(os.Stderr, "VYOM REPORT")
 			fmt.Fprintln(os.Stderr, "===========")
@@ -36,6 +34,9 @@ Reports show:
 			if scanID == "" {
 				// Use latest scan
 				latest, err := db.LatestScan(ctx)
+				if providererr.Is(err, providererr.KindNotFound) {
+					latest, err = nil, nil
+				}
 				if err != nil {
 					return providererr.Wrap(err, "cli", "report:latest", providererr.KindInternal)
 				}

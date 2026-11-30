@@ -7,10 +7,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
+	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/pkg/models"
-	"github.com/kaushalacts/vyom/internal/providererr"
 )
 
 func newDoctorCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra.Command {

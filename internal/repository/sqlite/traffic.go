@@ -3,14 +3,12 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/kaushalacts/vyom/internal/repository"
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 // TrafficRepo implementation
@@ -78,7 +76,7 @@ func (d *DB) ListTraffic(ctx context.Context, p models.PageRequest) (*models.Tra
 	}
 	defer rows.Close()
 
-	var items []models.TrafficRecord
+	items := []models.TrafficRecord{}
 	for rows.Next() {
 		t, err := scanTraffic(rows)
 		if err != nil {

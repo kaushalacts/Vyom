@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -278,7 +279,7 @@ func writeError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 
 	var pe *providererr.Error
-	if providererr.As(err, &pe) {
+	if errors.As(err, &pe) {
 		switch pe.Kind {
 		case providererr.KindNotFound:
 			status = http.StatusNotFound

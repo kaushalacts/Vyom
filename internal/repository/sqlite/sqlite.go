@@ -3,19 +3,15 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
-	"time"
 
 	_ "modernc.org/sqlite"
 
+	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/migrations"
-	"github.com/kaushalacts/vyom/pkg/models"
-	"github.com/kaushalacts/vyom/internal/providererr"
 )
 
 // Querier is the common interface for *sql.DB and *sql.Tx.

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 
@@ -9,8 +8,8 @@ import (
 
 	"github.com/kaushalacts/vyom/internal/logging"
 	"github.com/kaushalacts/vyom/internal/policy"
-	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/internal/repository"
 )
 
 func newPolicyCmd(log *logging.Logger, db repository.DB) *cobra.Command {

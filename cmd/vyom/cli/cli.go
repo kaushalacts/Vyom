@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -93,14 +94,6 @@ func confirm(prompt string) bool {
 }
 
 // jsonEncoder returns a JSON encoder that writes to stdout.
-func jsonEncoder() *jsonEncoderType {
-	return &jsonEncoderType{enc: nil}
-}
-
-type jsonEncoderType struct {
-	enc any
-}
-
-func (j *jsonEncoderType) Encode(v any) error {
-	return nil // placeholder
+func jsonEncoder() *json.Encoder {
+	return json.NewEncoder(os.Stdout)
 }
