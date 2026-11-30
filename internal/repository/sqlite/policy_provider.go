@@ -7,9 +7,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/kaushalacts/vyom/internal/repository"
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 func (d *DB) UpsertPolicy(ctx context.Context, p *models.OptimizationPolicy) error {
@@ -54,7 +53,7 @@ func (d *DB) ListPolicies(ctx context.Context) ([]models.OptimizationPolicy, err
 	}
 	defer rows.Close()
 
-	var items []models.OptimizationPolicy
+	items := []models.OptimizationPolicy{}
 	for rows.Next() {
 		p, err := scanPolicy(rows)
 		if err != nil {
@@ -139,7 +138,7 @@ func (d *DB) ListProviders(ctx context.Context) ([]models.ProviderConfig, error)
 	}
 	defer rows.Close()
 
-	var items []models.ProviderConfig
+	items := []models.ProviderConfig{}
 	for rows.Next() {
 		p, err := scanProvider(rows)
 		if err != nil {
@@ -162,12 +161,12 @@ func scanProvider(scanner interface {
 	Scan(dest ...any) error
 }) (*models.ProviderConfig, error) {
 	var p models.ProviderConfig
-	var optionsJSON, credentialsJSON, createdAt, updatedAt, lastCheckedStr string
+	var optionsJSON, credentialsJSON, createdAt, updatedAt string
 	var lastChecked sql.NullString
 	err := scanner.Scan(
 		&p.ID, &p.Kind, &p.Type, &p.Name, &p.Enabled,
 		&optionsJSON, &credentialsJSON, &p.Status,
-		&lastCheckedStr, &p.LastError, &createdAt, &updatedAt,
+		&lastChecked, &p.LastError, &createdAt, &updatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -179,15 +178,8 @@ func scanProvider(scanner interface {
 	_ = json.Unmarshal([]byte(credentialsJSON), &p.Credentials)
 	p.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 	p.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
-	if lastCheckedStr != "" {
-		p.LastChecked, _ = time.Parse(time.RFC3339, lastCheckedStr)
+	if lastChecked.Valid && lastChecked.String != "" {
+		p.LastChecked, _ = time.Parse(time.RFC3339, lastChecked.String)
 	}
 	return &p, nil
-}
-
-func nullTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t.UTC().Format(time.RFC3339)
 }

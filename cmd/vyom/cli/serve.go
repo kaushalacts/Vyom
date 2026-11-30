@@ -15,8 +15,8 @@ import (
 	"github.com/kaushalacts/vyom/internal/api"
 	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
-	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/internal/repository"
 )
 
 func newServeCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra.Command {
@@ -35,8 +35,6 @@ The server exposes:
 - /api/v1/policies      policy management
 - /api/v1/providers     provider management`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := cmd.Context()
-
 			router := chi.NewRouter()
 			api.RegisterRoutes(router, log, db, cfg)
 

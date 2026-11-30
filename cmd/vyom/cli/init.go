@@ -9,11 +9,12 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kaushalacts/vyom/configs"
 	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
 	"github.com/kaushalacts/vyom/internal/policy"
-	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/internal/repository"
 )
 
 func newInitCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra.Command {
@@ -74,24 +75,21 @@ After init, configure your providers:
 }
 
 func writeConfig(path string, cfg config.Config) error {
-	// We can't use the config package's yaml because it's private.
-	// For now, just copy the example file.
-	examplePath := config.ExampleConfigPath()
-	data, err := os.ReadFile(examplePath)
-	if err != nil {
-		return providererr.Wrap(err, "cli", "init:read_example", providererr.KindConfiguration)
-	}
-	// Substitute the database path
-	content := string(data)
+	// Start from the embedded example file and substitute the database path.
+	content := string(configs.Example)
 	content = replaceLine(content, "path: \"vyom.db\"", fmt.Sprintf("path: %q", cfg.Database.Path))
-	return os.WriteFile(path, []byte(content), 0644)
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		return providererr.Wrap(err, "cli", "init:write_config", providererr.KindConfiguration)
+	}
+	return nil
 }
 
 func replaceLine(content, oldPrefix, newLine string) string {
 	lines := splitLines(content)
 	for i, line := range lines {
 		if startsWith(strings.TrimSpace(line), oldPrefix) {
-			lines[i] = newLine
+			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			lines[i] = indent + newLine
 			break
 		}
 	}
@@ -126,10 +124,16 @@ func startsWith(s, prefix string) bool {
 }
 
 func ensureDefaultPolicy(ctx context.Context, db repository.DB) error {
-	existing, _ := db.Get(ctx, "default")
-	if existing != nil {
+	existing, err := db.GetPolicy(ctx, policy.DefaultName)
+	if err == nil && existing != nil {
 		return nil
 	}
-	// The default policy is created by the policy command when needed
+	if err != nil && !providererr.Is(err, providererr.KindNotFound) {
+		return providererr.Wrap(err, "cli", "init:get_default_policy", providererr.KindInternal)
+	}
+	p := policy.Default()
+	if err := db.UpsertPolicy(ctx, &p); err != nil {
+		return providererr.Wrap(err, "cli", "init:create_default_policy", providererr.KindInternal)
+	}
 	return nil
 }

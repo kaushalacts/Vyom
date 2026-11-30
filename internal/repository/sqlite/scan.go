@@ -8,9 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kaushalacts/vyom/internal/repository"
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 func (d *DB) CreateScan(ctx context.Context, job *models.ScanJob) error {
@@ -88,7 +87,7 @@ func (d *DB) ListScans(ctx context.Context, p models.PageRequest) (*models.ScanP
 	}
 	defer rows.Close()
 
-	var items []models.ScanJob
+	items := []models.ScanJob{}
 	for rows.Next() {
 		s, err := scanScanJob(rows)
 		if err != nil {
@@ -115,13 +114,13 @@ func scanScanJob(scanner interface {
 	Scan(dest ...any) error
 }) (*models.ScanJob, error) {
 	var s models.ScanJob
-	var countsJSON, warningsJSON, startedAt, finishedAtStr string
+	var countsJSON, warningsJSON, startedAt string
 	var finishedAt sql.NullString
 	err := scanner.Scan(
 		&s.ID, &s.Status, &s.CurrentStage, &s.ProgressPct,
 		&s.Window.Start, &s.Window.End, &s.CDNProvider, &s.StorageProvider,
 		&s.PolicyName, &countsJSON, &warningsJSON, &s.Error, &s.Source,
-		&startedAt, &finishedAtStr,
+		&startedAt, &finishedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -132,8 +131,8 @@ func scanScanJob(scanner interface {
 	_ = json.Unmarshal([]byte(countsJSON), &s.Counts)
 	_ = json.Unmarshal([]byte(warningsJSON), &s.Warnings)
 	s.StartedAt, _ = time.Parse(time.RFC3339, startedAt)
-	if finishedAtStr != "" {
-		t, _ := time.Parse(time.RFC3339, finishedAtStr)
+	if finishedAt.Valid && finishedAt.String != "" {
+		t, _ := time.Parse(time.RFC3339, finishedAt.String)
 		s.FinishedAt = &t
 	}
 	return &s, nil

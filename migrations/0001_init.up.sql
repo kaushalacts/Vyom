@@ -3,7 +3,7 @@
 -- SQLite dialect. The same DDL works on PostgreSQL with minor type changes.
 
 -- Schema version tracking
-CREATE TABLE schema_migrations (
+CREATE TABLE IF NOT EXISTS schema_migrations (
     version     INTEGER PRIMARY KEY,
     checksum    TEXT NOT NULL,
     applied_at  TEXT NOT NULL DEFAULT (datetime('now'))

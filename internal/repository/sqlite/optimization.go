@@ -8,9 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kaushalacts/vyom/internal/repository"
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 func (d *DB) CreateOptimizationJob(ctx context.Context, job *models.OptimizationJob) error {
@@ -78,7 +77,7 @@ func (d *DB) ListOptimizationJobs(ctx context.Context, p models.PageRequest) (*m
 	}
 	defer rows.Close()
 
-	var items []models.OptimizationJob
+	items := []models.OptimizationJob{}
 	for rows.Next() {
 		j, err := scanOptJob(rows)
 		if err != nil {
@@ -138,7 +137,7 @@ func (d *DB) GetManifest(ctx context.Context, jobID string) ([]models.ManifestEn
 	}
 	defer rows.Close()
 
-	var items []models.ManifestEntry
+	items := []models.ManifestEntry{}
 	for rows.Next() {
 		var e models.ManifestEntry
 		var ts string
@@ -161,11 +160,11 @@ func scanOptJob(scanner interface {
 	Scan(dest ...any) error
 }) (*models.OptimizationJob, error) {
 	var j models.OptimizationJob
-	var countsJSON, startedAt, finishedAtStr string
+	var countsJSON, startedAt string
 	var finishedAt sql.NullString
 	err := scanner.Scan(
-		&j.ID, &j.DryRun, &j.Status, &j.PolicyName, &j.ScanID,
-		&countsJSON, &startedAt, &finishedAtStr, &j.Error,
+		&j.ID, &j.DryRun, &j.Status, &j.Policy, &j.ScanID,
+		&countsJSON, &startedAt, &finishedAt, &j.Error,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -175,8 +174,8 @@ func scanOptJob(scanner interface {
 	}
 	_ = json.Unmarshal([]byte(countsJSON), &j.Counts)
 	j.StartedAt, _ = time.Parse(time.RFC3339, startedAt)
-	if finishedAtStr != "" {
-		t, _ := time.Parse(time.RFC3339, finishedAtStr)
+	if finishedAt.Valid && finishedAt.String != "" {
+		t, _ := time.Parse(time.RFC3339, finishedAt.String)
 		j.FinishedAt = &t
 	}
 	return &j, nil

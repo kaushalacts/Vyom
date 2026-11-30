@@ -1,15 +1,14 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/kaushalacts/vyom/internal/logging"
-	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/internal/repository"
 )
 
 func newMigrateCmd(log *logging.Logger, db repository.DB) *cobra.Command {

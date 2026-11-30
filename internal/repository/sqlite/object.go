@@ -7,9 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kaushalacts/vyom/internal/repository"
-	"github.com/kaushalacts/vyom/pkg/models"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 // ObjectRepo implementation
@@ -89,7 +88,7 @@ func (d *DB) ListObjects(ctx context.Context, p models.PageRequest) (*models.Obj
 	}
 	defer rows.Close()
 
-	var items []models.ObjectMetadata
+	items := []models.ObjectMetadata{}
 	for rows.Next() {
 		o, err := scanObject(rows)
 		if err != nil {

@@ -78,6 +78,10 @@ func (a Asset) AverageSizeBytes() int64 {
 // Providers report traffic at different granularities (hourly, daily, per
 // edge location). Vyom normalizes everything to this shape.
 type TrafficRecord struct {
+	// ID is the persisted record ID (set by the repository).
+	ID string `json:"id,omitempty"`
+	// ScanID is the scan that ingested this record.
+	ScanID string `json:"scan_id,omitempty"`
 	// URL is the CDN URL as observed by the provider.
 	URL string `json:"url"`
 	// Requests is the number of requests for URL in the window.

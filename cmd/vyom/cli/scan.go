@@ -1,15 +1,15 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/kaushalacts/vyom/internal/config"
 	"github.com/kaushalacts/vyom/internal/logging"
-	"github.com/kaushalacts/vyom/internal/repository"
 	"github.com/kaushalacts/vyom/internal/providererr"
+	"github.com/kaushalacts/vyom/internal/repository"
 )
 
 func newScanCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra.Command {
@@ -32,12 +32,6 @@ scan.days_back (default 30 days).
 
 Providers must be configured with 'vyom provider add' before running a scan.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := cmd.Context()
-
-			// Get window from flags or config
-			from, _ := cmd.Flags().GetString("from")
-			to, _ := cmd.Flags().GetString("to")
-
 			fmt.Fprintln(os.Stderr, "VYOM SCAN")
 			fmt.Fprintln(os.Stderr, "=========")
 
