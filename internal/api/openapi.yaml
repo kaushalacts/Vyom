@@ -40,6 +40,13 @@ paths:
       responses:
         "200": {description: OpenAPI document}
 
+  /api/v1/me:
+    get:
+      summary: The calling token's name and scopes (scope read)
+      responses:
+        "200": {description: "{id, name, scopes, anonymous, can: {read, scan, apply, admin}}"}
+        "401": {$ref: "#/components/responses/Error"}
+
   /api/v1/scans:
     get:
       summary: List scans (scope read)

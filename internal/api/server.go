@@ -46,6 +46,8 @@ type Options struct {
 	Config config.Config
 	Opener Opener
 	Now    func() time.Time
+	// Dashboard, when set, is served at / and /static/.
+	Dashboard http.Handler
 }
 
 // Server is the HTTP API.
@@ -56,6 +58,7 @@ type Server struct {
 	opener Opener
 	now    func() time.Time
 	jobs   *jobs
+	dash   http.Handler
 	// openAuth grants read access without a token (server.auth: none).
 	openAuth bool
 }
@@ -70,7 +73,7 @@ func New(o Options) *Server {
 	}
 	return &Server{
 		db: o.DB, log: o.Log, cfg: o.Config, opener: o.Opener, now: o.Now,
-		jobs: newJobs(), openAuth: o.Config.Server.Auth == "none",
+		jobs: newJobs(), openAuth: o.Config.Server.Auth == "none", dash: o.Dashboard,
 	}
 }
 
@@ -87,6 +90,12 @@ func (s *Server) Handler() http.Handler {
 	r.Use(middleware.RequestID, middleware.Recoverer, securityHeaders, s.accessLog,
 		middleware.Timeout(RequestTimeout), limitBody(maxBodyBytes))
 
+	if s.dash != nil {
+		// The dashboard sets its own, less restrictive CSP over the API's.
+		r.Handle("/", s.dash)
+		r.Handle("/index.html", s.dash)
+		r.Handle("/static/*", s.dash)
+	}
 	r.Get("/api/v1/health", s.health)
 	r.Get("/api/v1/version", s.versionInfo)
 	r.Get("/api/v1/openapi.yaml", serveSpec)
@@ -96,6 +105,7 @@ func (s *Server) Handler() http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(require(models.ScopeRead))
+			r.Get("/me", s.me)
 			r.Get("/assets", s.listAssets)
 			r.Get("/assets/{id}", s.getAsset)
 			r.Get("/impacts", s.listImpacts)

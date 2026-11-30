@@ -17,6 +17,18 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 
+// me describes the caller, so clients can show only what it may do.
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	t := tokenFrom(r.Context())
+	writeJSON(w, map[string]any{
+		"id": t.ID, "name": t.Name, "scopes": t.Scopes, "anonymous": t == anonymous,
+		"can": map[string]bool{
+			models.ScopeRead: t.Allows(models.ScopeRead), models.ScopeScan: t.Allows(models.ScopeScan),
+			models.ScopeApply: t.Allows(models.ScopeApply), models.ScopeAdmin: t.Allows(models.ScopeAdmin),
+		},
+	})
+}
+
 func (s *Server) versionInfo(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, version.Get())
 }

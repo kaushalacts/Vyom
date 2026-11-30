@@ -134,7 +134,9 @@ type fakeOpener struct {
 	store *memStore
 }
 
-func (o fakeOpener) CDN(context.Context, models.ProviderConfig) (cdn.Provider, error) { return o.cdn, nil }
+func (o fakeOpener) CDN(context.Context, models.ProviderConfig) (cdn.Provider, error) {
+	return o.cdn, nil
+}
 func (o fakeOpener) Storage(context.Context, models.ProviderConfig) (storage.Provider, error) {
 	return o.store, nil
 }
@@ -296,6 +298,10 @@ func TestPublicEndpointsAndAuthentication(t *testing.T) {
 	r = e.do("GET", "/api/v1/scans", models.ScopeRead, nil)
 	if r.status != 200 {
 		t.Fatalf("read token: %d %s", r.status, r.body)
+	}
+	if me := e.do("GET", "/api/v1/me", models.ScopeScan, nil).json(); me["name"] != "scan-token" ||
+		me["can"].(map[string]any)["apply"] != false || me["can"].(map[string]any)["scan"] != true {
+		t.Errorf("me = %v", me)
 	}
 	for k, v := range map[string]string{"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "X-Frame-Options": "DENY"} {
 		if r.header.Get(k) != v {
@@ -526,7 +532,9 @@ func TestOpenAPIMatchesRoutes(t *testing.T) {
 	routed := map[string]bool{}
 	h := New(Options{Config: config.Default()}).Handler().(chi.Routes)
 	_ = chi.Walk(h, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		routed[method+" "+strings.TrimSuffix(route, "/")] = true
+		if strings.HasPrefix(route, "/api/") { // the dashboard's routes are not API
+			routed[method+" "+strings.TrimSuffix(route, "/")] = true
+		}
 		return nil
 	})
 	var missing, extra []string

@@ -132,13 +132,16 @@ A 900 KB image requested 5M times → **critical priority**
 - [x] Calibration (`internal/calibrate`): per-conversion size ratios learned from measured encodes (median, with resize and quality factored out); `vyom calibrate` shows built-in vs measured
 - [x] Scans use an asset's own measured size when it was optimized at the current format and quality and is unchanged; reports state the projection basis
 
-### Milestone 8 (Current)
+### Milestone 8
 - [x] API tokens (`vyom token create|list|revoke`) with scopes read < scan < apply, and admin; only hashes stored
 - [x] Write endpoints: start scans and optimize jobs (background, `202` + `Location`), rollback, providers, policies, provider checks, report (JSON/CSV), calibration
 - [x] OpenAPI 3.1 document at `/api/v1/openapi.yaml`, tested against the router; strict JSON, body limits, security headers
 
+### Milestone 9 (Current)
+- [x] Dashboard built into the binary (`vyom serve`, then open `/`): overview, assets, scans, optimize jobs with manifests and rollback, calibration, settings
+- [x] No build step and no third-party code: one HTML page, one stylesheet, one script; strict Content-Security-Policy; light and dark themes
+
 ### Planned Milestones
-- **M9:** Dashboard (React + TypeScript)
 - **M10:** Docker Compose, Prometheus metrics
 - **M11:** GitHub Action for CI/CD
 - **M12:** Helm chart / Kubernetes
@@ -482,6 +485,25 @@ vyom/
 ├── deployments/        # Docker, Helm (future)
 └── docs/               # Documentation (future)
 ```
+
+## Dashboard
+
+`vyom serve` also serves a dashboard at `http://127.0.0.1:8080/`. Sign in under **Settings**
+with a token (`vyom token create --name dashboard --scope read`); actions appear only when the
+token's scope allows them (`scan` to start scans and dry runs, `apply` to write copies and roll
+back). With `server.auth: none` the dashboard is readable without a token.
+
+- **Overview:** projected savings, media traffic, share matched to storage, opportunities,
+  where the media traffic goes, savings by impact class, top assets, warnings and the
+  projection basis.
+- **Assets:** every asset of a scan, sortable and paged. **Scans:** history and a form to start
+  one; progress updates live. **Optimize:** dry run or apply the top opportunities, follow the
+  job, read its manifest, roll it back. **Calibration:** built-in vs measured ratios.
+
+The dashboard is three embedded files with no dependencies. It is served with a strict
+Content-Security-Policy (same-origin scripts and styles only, no inline code, no form
+submissions), renders every value as text, keeps the token in `sessionStorage` for the tab only,
+and sends it as a Bearer header (no cookies). Every chart has a "Show as table" view.
 
 ## REST API
 
