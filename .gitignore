@@ -2,8 +2,41 @@
 /vyom
 /dist/
 
-# Local runtime files created by `vyom init`
-/vyom.yaml
-/vyom.db
-/vyom.db-*
+# Vyom runtime files (created by `vyom init`), anywhere in the tree
+vyom.yaml
+!configs/vyom.example.yaml
+*.db
 *.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Credentials and secrets. Vyom reads secrets from environment variables;
+# none of these belong in the repository.
+.env
+.env.*
+!.env.example
+.edgerc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+credentials.json
+*.publishsettings
+azure.json
+
+# Reports and scan exports can contain customer URLs and traffic data
+vyom-report*.csv
+vyom-report*.json
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
