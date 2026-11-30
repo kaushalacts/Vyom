@@ -17,7 +17,7 @@ Examples:
   vyom completion bash > /etc/bash_completion.d/vyom
   vyom completion zsh > ~/.zsh/completions/_vyom
   vyom completion fish > ~/.config/fish/completions/vyom.fish`,
-		Args:      cobra.ExactValidArgs(1),
+		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 		ValidArgs: []string{"bash", "zsh", "fish", "powershell"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			shell := args[0]

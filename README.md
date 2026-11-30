@@ -449,12 +449,14 @@ Available Commands:
 # Run tests
 go test ./...
 
-# Lint
-golangci-lint run
-
-# Static analysis
+# What CI runs on every pull request (.github/workflows/ci.yml)
+gofmt -l .                       # must print nothing
+go mod tidy -diff && go mod verify
 go vet ./...
-staticcheck ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+go test -race ./...
+CGO_ENABLED=0 go build -tags nodynamic ./cmd/vyom   # also cross-built for linux/darwin/windows x amd64/arm64
 
 # Build
 go build ./cmd/vyom

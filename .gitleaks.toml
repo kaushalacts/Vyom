@@ -5,6 +5,14 @@ title = "vyom"
 [extend]
 useDefault = true
 
+# Vyom's own API tokens (`vyom token create`): "vyom_" + 43 URL-safe
+# base64 characters. Never commit one; revoke it with `vyom token revoke`.
+[[rules]]
+id = "vyom-api-token"
+description = "Vyom API token"
+regex = '''\bvyom_[A-Za-z0-9_-]{43}\b'''
+keywords = ["vyom_"]
+
 # Fake credentials used by the provider tests, allowed by exact value only, so
 # any other key, in any file including tests, still fails the scan.
 # (A path condition is deliberately not used: in gitleaks 8.30 a global

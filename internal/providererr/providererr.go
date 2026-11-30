@@ -363,12 +363,6 @@ func Summarize(err error) Summary {
 	return s
 }
 
-// secretish matches credential-shaped key names.
-var secretish = []string{
-	"secret", "token", "password", "passwd", "authorization", "credential",
-	"api-key", "apikey", "access-key", "account-key", "signature", "private-key",
-}
-
 // Redactor scrubs credential-shaped values from strings before they are logged,
 // written to an error message or returned by the API.
 //
