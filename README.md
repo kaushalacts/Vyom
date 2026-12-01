@@ -203,6 +203,9 @@ go build -o vyom ./cmd/vyom
 ./vyom optimize rollback <job-id>   # delete the copies a job wrote
 ```
 
+**Try it without accounts:** `demo/run.sh` starts a fake Akamai and Azure with a realistic
+retail dataset and sets Vyom up against it. See [demo/README.md](demo/README.md).
+
 ## Azure Blob Storage
 
 The connector is read-only. It needs permission to **list** the container and **read** blobs.
