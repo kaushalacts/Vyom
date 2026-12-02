@@ -73,7 +73,7 @@ func newProviderAddCmd(log *logging.Logger, db repository.DB) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&name, "name", "", "provider name (required)")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "option key=value (repeatable)")
-	cmd.Flags().StringArrayVar(&credentials, "credential", nil, "credential env var (repeatable): client_token_env=VAR, client_secret_env=VAR, access_token_env=VAR, account_key_env=VAR, sas_token_env=VAR")
+	cmd.Flags().StringArrayVar(&credentials, "credential", nil, "credential env var (repeatable): client_token_env=VAR, client_secret_env=VAR, access_token_env=VAR, account_key_env=VAR, sas_token_env=VAR, access_key_id_env=VAR, secret_access_key_env=VAR, session_token_env=VAR")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }
@@ -184,6 +184,12 @@ func parseSecretRefs(refs []string) models.SecretRefs {
 			s.APIKeyEnv = v
 		case "sas_token_env":
 			s.SASTokenEnv = v
+		case "access_key_id_env":
+			s.AccessKeyIDEnv = v
+		case "secret_access_key_env":
+			s.SecretAccessKeyEnv = v
+		case "session_token_env":
+			s.SessionTokenEnv = v
 		}
 	}
 	return s

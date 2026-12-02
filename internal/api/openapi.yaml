@@ -314,5 +314,8 @@ components:
             access_token_env: {type: string}
             account_key_env: {type: string}
             sas_token_env: {type: string}
+            access_key_id_env: {type: string}
+            secret_access_key_env: {type: string}
+            session_token_env: {type: string}
             subscription_env: {type: string}
             api_key_env: {type: string}

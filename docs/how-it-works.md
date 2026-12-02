@@ -94,7 +94,7 @@ With `pricing.bandwidth_per_gb` set in `vyom.yaml`, it also estimates the value 
 `vyom optimize` takes the highest-priority opportunities from a scan (default: the latest)
 and, for each one:
 
-1. Checks that the blob still has the ETag the scan saw; a changed blob is skipped.
+1. Checks that the object still has the ETag the scan saw; a changed object is skipped.
 2. Downloads it, applies the JPEG EXIF orientation, resizes to the policy's caps (never
    upscaling) and encodes to the policy's target format (WebP by default).
 3. Decodes the result and compares it with the original at the output size: **SSIM** (luma,
@@ -113,8 +113,9 @@ window would have used had the CDN served the copies. Serving the copies (for ex
 content negotiation on `Accept: image/webp` at the CDN) is a CDN configuration step that Vyom
 does not change.
 
-Writing needs a credential that can create and delete blobs: SAS permissions `c`, `w` and `d`,
-or the **Storage Blob Data Contributor** role. Scans keep working with read-only credentials.
+Writing needs a credential that can create and delete objects: on Azure, SAS permissions `c`,
+`w` and `d` or the **Storage Blob Data Contributor** role; on S3, `s3:PutObject` and
+`s3:DeleteObject`. Scans keep working with read-only credentials.
 
 The encoder is pure Go: WebP uses libwebp transpiled to Go
 ([gen2brain/webp](https://github.com/gen2brain/webp)), so builds need no cgo. If a system

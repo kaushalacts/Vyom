@@ -43,6 +43,71 @@ Tokens and keys are never stored or logged; error messages are redacted before t
 To write optimized copies (`vyom optimize --apply`), the credential also needs SAS permissions
 `c`, `w` and `d`, or the **Storage Blob Data Contributor** role.
 
+## Amazon S3 and S3-compatible storage
+
+The `s3` connector works with Amazon S3 and with S3-compatible services through the `endpoint`
+option: MinIO, Cloudflare R2, Ceph RGW. Scans need **list** and **read** access only.
+
+| Option | Required | Meaning |
+|---|---|---|
+| `bucket` | yes | Bucket name |
+| `region` | with static keys | Bucket region, e.g. `eu-west-1`. With the default chain it can come from `AWS_REGION` or the profile; with `endpoint` it defaults to `us-east-1` (R2: `auto`) |
+| `prefix` | no | Only inventory keys under this prefix, e.g. `images/` |
+| `endpoint` | no | Service URL for S3-compatible storage. `http` is accepted only for localhost |
+| `path_style` | no | `true` for `https://host/bucket/key` addressing. Default: `true` with `endpoint`, else `false` |
+| `public_base_url` | no | Base for object URLs, e.g. your CDN origin. Defaults to the bucket URL |
+| `auth` | no | `static` or `default`; inferred from whether access key credentials are set |
+| `profile` | no | Shared config profile (`~/.aws/config`) for `default` auth |
+| `page_size` | no | Listing page size, 1–1000 (default 1000) |
+
+**Authentication** (pick one):
+
+```bash
+# AWS default credential chain (recommended on AWS): no secret stored anywhere in Vyom.
+# Uses AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, a profile or SSO login, EKS IRSA or
+# Pod Identity, or an ECS task or EC2 instance role.
+./vyom provider add storage s3 --name prod --option bucket=my-media --option region=eu-west-1
+./vyom provider add storage s3 --name prod --option bucket=my-media --option profile=media-readonly
+
+# Static access key from environment variables (add session_token_env for temporary keys)
+export VYOM_S3_KEY_ID='AKIA...' VYOM_S3_SECRET='...'
+./vyom provider add storage s3 --name prod --option bucket=my-media --option region=eu-west-1 \
+  --credential access_key_id_env=VYOM_S3_KEY_ID --credential secret_access_key_env=VYOM_S3_SECRET
+
+# Cloudflare R2
+./vyom provider add storage s3 --name r2 --option bucket=my-media --option region=auto \
+  --option endpoint=https://<account-id>.r2.cloudflarestorage.com \
+  --credential access_key_id_env=VYOM_R2_KEY_ID --credential secret_access_key_env=VYOM_R2_SECRET
+
+# Local MinIO
+./vyom provider add storage s3 --name local --option bucket=media --option endpoint=http://127.0.0.1:9000 \
+  --credential access_key_id_env=MINIO_KEY --credential secret_access_key_env=MINIO_SECRET
+```
+
+A read-only IAM policy for scans:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::my-media"},
+    {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::my-media/*"}
+  ]
+}
+```
+
+To write optimized copies (`vyom optimize --apply`), also allow `s3:PutObject`, and
+`s3:DeleteObject` to roll them back. Writes are create-only: Vyom checks that the key is absent
+and sends `If-None-Match: *`. Rollback compares the ETag and sends `If-Match`. For services that
+do not support conditional deletes, the delete follows the ETag check without a condition, and a
+warning is logged.
+
+**Limits to know**
+- S3 listings carry no content type, so formats come from the key's extension. Extension-less
+  keys (image IDs) are still matched to traffic, but count as unknown media and are not probed
+  or optimized.
+- Folder placeholder keys (ending in `/`, made by the S3 console) are skipped.
+
 ## Akamai
 
 Vyom reads per-URL traffic from the Reporting API's URL reports

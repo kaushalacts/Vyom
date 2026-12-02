@@ -27,8 +27,10 @@ By default this creates ./vyom.yaml and ./vyom.db in the current directory.
 Use --config to specify a different location.
 
 After init, configure your providers:
-  vyom provider add cdn akamai --name prod --host <host> --client-token-env VYOM_AKAMAI_CLIENT_TOKEN ...
-  vyom provider add storage azure_blob --name prod --account <account> --container <container> ...`,
+  vyom provider add cdn akamai --name prod --option host=<host> --option cp_codes=<code> \
+    --credential client_token_env=VYOM_AKAMAI_CLIENT_TOKEN ...
+  vyom provider add storage azure_blob --name prod --option account=<account> --option container=<container>
+  vyom provider add storage s3 --name prod --option bucket=<bucket> --option region=<region>`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			configPath, _ := cmd.Flags().GetString("config")
 			if configPath == "" {

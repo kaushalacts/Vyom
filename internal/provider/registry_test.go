@@ -27,9 +27,19 @@ func TestNewStorage(t *testing.T) {
 		t.Errorf("Name = %q", p.Name())
 	}
 
-	s3 := models.ProviderConfig{Kind: models.KindStorage, Type: models.ProviderS3, Name: "s3"}
-	if _, err := NewStorage(ctx, storage.FactoryOptions{Config: s3}); !providererr.Is(err, providererr.KindUnsupported) {
-		t.Errorf("s3: err = %v, want unsupported", err)
+	s3 := models.ProviderConfig{
+		Kind: models.KindStorage, Type: models.ProviderS3, Name: "s3",
+		Options:     map[string]string{"bucket": "media", "region": "eu-west-1"},
+		Credentials: models.SecretRefs{AccessKeyIDEnv: "K", SecretAccessKeyEnv: "S"},
+	}
+	p, err = NewStorage(ctx, storage.FactoryOptions{Config: s3, Resolver: MapResolver{"K": "id", "S": "secret"}})
+	if err != nil || p.Name() != "s3" {
+		t.Errorf("s3: %v", err)
+	}
+
+	gcs := models.ProviderConfig{Kind: models.KindStorage, Type: models.ProviderGCS, Name: "gcs"}
+	if _, err := NewStorage(ctx, storage.FactoryOptions{Config: gcs}); !providererr.Is(err, providererr.KindUnsupported) {
+		t.Errorf("gcs: err = %v, want unsupported", err)
 	}
 
 	cdn := models.ProviderConfig{Kind: models.KindCDN, Type: models.ProviderAkamai, Name: "ak"}
@@ -37,7 +47,7 @@ func TestNewStorage(t *testing.T) {
 		t.Errorf("cdn: err = %v, want configuration", err)
 	}
 
-	if !StorageImplemented(models.ProviderAzureBlob) || StorageImplemented(models.ProviderGCS) {
+	if !StorageImplemented(models.ProviderAzureBlob) || !StorageImplemented(models.ProviderS3) || StorageImplemented(models.ProviderGCS) {
 		t.Error("StorageImplemented is wrong")
 	}
 }
@@ -47,6 +57,27 @@ func TestValidate(t *testing.T) {
 		Options: map[string]string{"account": "Bad_Name", "container": "images"}}
 	if err := Validate(bad); !providererr.Is(err, providererr.KindConfiguration) {
 		t.Errorf("err = %v, want configuration", err)
+	}
+	badS3 := models.ProviderConfig{Kind: models.KindStorage, Type: models.ProviderS3,
+		Options: map[string]string{"bucket": "Bad_Bucket"}}
+	if err := Validate(badS3); !providererr.Is(err, providererr.KindConfiguration) {
+		t.Errorf("s3: err = %v, want configuration", err)
+	}
+}
+
+func TestRequiredSecretsS3(t *testing.T) {
+	s3 := func(opts map[string]string, creds models.SecretRefs) models.ProviderConfig {
+		opts["bucket"] = "media"
+		return models.ProviderConfig{Kind: models.KindStorage, Type: models.ProviderS3, Options: opts, Credentials: creds}
+	}
+	names, none, err := RequiredSecrets(s3(map[string]string{}, models.SecretRefs{}))
+	if err != nil || !none || len(names) != 0 {
+		t.Errorf("default chain: %v %v %v", names, none, err)
+	}
+	names, none, err = RequiredSecrets(s3(map[string]string{"region": "eu-west-1"},
+		models.SecretRefs{AccessKeyIDEnv: "K", SecretAccessKeyEnv: "S", SessionTokenEnv: "T"}))
+	if err != nil || none || strings.Join(names, ",") != "K,S,T" {
+		t.Errorf("static: %v %v %v", names, none, err)
 	}
 }
 

@@ -115,6 +115,12 @@ type SecretRefs struct {
 	// SASTokenEnv names a variable holding an Azure shared access signature
 	// (the query string, with or without a leading "?").
 	SASTokenEnv string `json:"sas_token_env,omitempty"`
+	// AccessKeyIDEnv, SecretAccessKeyEnv and SessionTokenEnv name variables
+	// holding static S3 credentials. The session token is only needed for
+	// temporary credentials.
+	AccessKeyIDEnv     string `json:"access_key_id_env,omitempty"`
+	SecretAccessKeyEnv string `json:"secret_access_key_env,omitempty"`
+	SessionTokenEnv    string `json:"session_token_env,omitempty"`
 }
 
 // envNamePattern is what a secret reference must look like: an environment
@@ -129,6 +135,8 @@ func (s SecretRefs) Validate() error {
 		"client_token_env": s.ClientTokenEnv, "client_secret_env": s.ClientSecretEnv,
 		"access_token_env": s.AccessTokenEnv, "account_key_env": s.AccountKeyEnv,
 		"subscription_env": s.SubscriptionEnv, "api_key_env": s.APIKeyEnv, "sas_token_env": s.SASTokenEnv,
+		"access_key_id_env": s.AccessKeyIDEnv, "secret_access_key_env": s.SecretAccessKeyEnv,
+		"session_token_env": s.SessionTokenEnv,
 	}
 	var errs ValidationErrors
 	for field, v := range fields {
@@ -146,7 +154,8 @@ func (s SecretRefs) IsZero() bool {
 
 // Names returns every referenced environment variable name.
 func (s SecretRefs) Names() []string {
-	all := []string{s.ClientTokenEnv, s.ClientSecretEnv, s.AccessTokenEnv, s.AccountKeyEnv, s.SubscriptionEnv, s.APIKeyEnv, s.SASTokenEnv}
+	all := []string{s.ClientTokenEnv, s.ClientSecretEnv, s.AccessTokenEnv, s.AccountKeyEnv, s.SubscriptionEnv, s.APIKeyEnv, s.SASTokenEnv,
+		s.AccessKeyIDEnv, s.SecretAccessKeyEnv, s.SessionTokenEnv}
 	out := make([]string, 0, len(all))
 	for _, n := range all {
 		if n != "" {

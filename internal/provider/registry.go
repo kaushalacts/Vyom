@@ -17,12 +17,14 @@ import (
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/storage"
 	"github.com/kaushalacts/vyom/internal/storage/azureblob"
+	"github.com/kaushalacts/vyom/internal/storage/s3store"
 	"github.com/kaushalacts/vyom/pkg/models"
 )
 
 // storageFactories lists the storage providers built into this binary.
 var storageFactories = map[models.ProviderType]storage.Factory{
 	models.ProviderAzureBlob: azureblob.New,
+	models.ProviderS3:        s3store.New,
 }
 
 // cdnFactories lists the CDN providers built into this binary.
@@ -139,6 +141,9 @@ func Validate(cfg models.ProviderConfig) error {
 	case cfg.Kind == models.KindStorage && cfg.Type == models.ProviderAzureBlob:
 		_, err := azureblob.ParseSettings(cfg)
 		return err
+	case cfg.Kind == models.KindStorage && cfg.Type == models.ProviderS3:
+		_, err := s3store.ParseSettings(cfg)
+		return err
 	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderAkamai:
 		_, err := akamai.ParseSettings(cfg)
 		return err
@@ -148,7 +153,8 @@ func Validate(cfg models.ProviderConfig) error {
 
 // RequiredSecrets returns the environment variables a provider will read.
 // noneNeeded is true when the provider authenticates without any secret
-// reference (Azure with Microsoft Entra ID). The settings must be valid.
+// reference (Azure with Microsoft Entra ID, S3 with the AWS default credential
+// chain). The settings must be valid.
 func RequiredSecrets(cfg models.ProviderConfig) (names []string, noneNeeded bool, err error) {
 	switch {
 	case cfg.Kind == models.KindStorage && cfg.Type == models.ProviderAzureBlob:
@@ -164,6 +170,13 @@ func RequiredSecrets(cfg models.ProviderConfig) (names []string, noneNeeded bool
 		default:
 			return nil, true, nil
 		}
+	case cfg.Kind == models.KindStorage && cfg.Type == models.ProviderS3:
+		s, err := s3store.ParseSettings(cfg)
+		if err != nil {
+			return nil, false, err
+		}
+		names := s.RequiredEnv()
+		return names, len(names) == 0, nil
 	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderAkamai:
 		s, err := akamai.ParseSettings(cfg)
 		if err != nil {

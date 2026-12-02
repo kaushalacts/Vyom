@@ -33,7 +33,7 @@ optimizes them, without touching the originals.
 
 ## Features
 
-- 🔌 **Connects** to Akamai (CDN) and Azure Blob Storage, read-only
+- 🔌 **Connects** to Akamai (CDN) and Azure Blob Storage, Amazon S3, Cloudflare R2 or MinIO, read-only
 - 🧭 **Correlates** CDN URLs to stored objects, learning path mappings on its own
 - 📊 **Ranks** assets by impact: delivered bytes × requests × projected savings
 - 🪄 **Optimizes** to WebP with an SSIM/PSNR quality gate, in pure Go (no cgo)
@@ -54,6 +54,7 @@ demo/run.sh
 go build -o vyom ./cmd/vyom
 ./vyom init                                   # creates vyom.yaml + vyom.db
 ./vyom provider add storage azure_blob --name prod --option account=<acct> --option container=<c>
+#   or: ./vyom provider add storage s3 --name prod --option bucket=<bucket> --option region=<region>
 ./vyom provider add cdn akamai --name prod --option host=<akab-….akamaiapis.net> --option cp_codes=<code> \
   --credential client_token_env=VYOM_AKAMAI_CLIENT_TOKEN \
   --credential client_secret_env=VYOM_AKAMAI_CLIENT_SECRET \
@@ -74,7 +75,7 @@ Prefer containers? `docker compose up -d`. See [deployment](docs/deployment.md).
 | | |
 |---|---|
 | [How it works](docs/how-it-works.md) | Impact scoring, correlation, scans, optimization, calibration, safety |
-| [Providers](docs/providers.md) | Azure Blob and Akamai setup, auth and limits |
+| [Providers](docs/providers.md) | Azure Blob, S3 and Akamai setup, auth and limits |
 | [Configuration](docs/configuration.md) | `vyom.yaml`, secrets, CLI reference |
 | [Dashboard & API](docs/api.md) | Dashboard, REST API, tokens and Prometheus metrics |
 | [Deployment](docs/deployment.md) | Docker, Compose, releases |
