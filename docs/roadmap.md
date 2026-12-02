@@ -36,7 +36,7 @@ and a real Azure container (a scan and an optimize dry run, which write nothing)
 
 ### First release
 
-Tag `v0.2.0` to publish binaries and the container image (see Releases in the README).
+Tag `v0.2.0` to publish binaries and the container image (see [Releases](deployment.md#releases)).
 
 ### Planned
 
