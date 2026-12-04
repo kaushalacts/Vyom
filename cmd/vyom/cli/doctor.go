@@ -132,8 +132,11 @@ func checkProvider(ctx context.Context, log *logging.Logger, cfg config.Config, 
 	required, noneNeeded, _ := provider.RequiredSecrets(p)
 	switch {
 	case noneNeeded:
-		pass(models.HealthCheck{Name: "credentials_present", Optional: true,
-			Detail: "no secret needed (Microsoft Entra ID: AZURE_* env vars, managed identity, or 'az login')"})
+		detail := "no secret needed (Microsoft Entra ID: AZURE_* env vars, managed identity, or 'az login')"
+		if p.Type == models.ProviderS3 {
+			detail = "no secret needed (AWS default credential chain: AWS_* env vars, profile or SSO, or an instance, task or pod role)"
+		}
+		pass(models.HealthCheck{Name: "credentials_present", Optional: true, Detail: detail})
 	case len(required) == 0:
 		fail(models.ProviderMissingCredentials, models.HealthCheck{
 			Name: "credentials_present", Detail: "no credentials configured",

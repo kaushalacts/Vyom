@@ -20,6 +20,7 @@ much would optimizing them save?* This page records what is built and what comes
 | CI | Lint, race tests, vulnerability scanning and cross-builds on every pull request | #11 |
 | — | Bilingual logo, dashboard branding, README screenshot | #12 |
 | M10 | Container image, Docker Compose, Prometheus metrics, tagged releases | #13 |
+| M11 | Amazon S3 and S3-compatible storage (MinIO, Cloudflare R2): static keys or the AWS default credential chain | — |
 
 ## Next
 
@@ -27,7 +28,7 @@ much would optimizing them save?* This page records what is built and what comes
 
 Every connector so far has been tested against fakes built from the providers' documentation,
 not against live accounts. Before more features, Vyom needs a run against a real Akamai account
-and a real Azure container (a scan and an optimize dry run, which write nothing). In particular:
+and a real Azure container or S3 bucket (a scan and an optimize dry run, which write nothing). In particular:
 
 - the Akamai URL reports' field names and value formats, which the documentation shows only in
   part;
@@ -36,14 +37,14 @@ and a real Azure container (a scan and an optimize dry run, which write nothing)
 
 ### First release
 
-Tag `v0.2.0` to publish binaries and the container image (see Releases in the README).
+Tag `v0.2.0` to publish binaries and the container image (see [Releases](deployment.md#releases)).
 
 ### Planned
 
 - **Kubernetes:** a Helm chart (previously M12).
 - **More CDNs:** CloudFront, Cloudflare and Fastly connectors behind the existing CDN interface.
-- **More storage:** Amazon S3, Google Cloud Storage, Cloudflare R2 and MinIO behind the
-  existing storage interface.
+- **More storage:** Google Cloud Storage behind the existing storage interface. (S3, R2 and
+  MinIO are covered by the `s3` connector; dedicated `r2` and `minio` types are not needed.)
 - **Formats:** AVIF output; reporting for video and other media, which is measured today but
   not optimized.
 - **Serving optimized copies:** guidance or automation for CDN content negotiation
