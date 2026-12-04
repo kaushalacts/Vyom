@@ -1,0 +1,7 @@
+# CI: no persistence, existing credentials Secret, no service account.
+persistence:
+  enabled: false
+credentials:
+  existingSecret: vyom-credentials
+serviceAccount:
+  create: false

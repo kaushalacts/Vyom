@@ -1,0 +1,28 @@
+# CI: every optional feature on, to render each template.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+config:
+  logging:
+    level: debug
+  optimization:
+    concurrency: 4
+credentials:
+  values:
+    VYOM_AZURE_KEY: ci-placeholder
+env:
+  - name: VYOM_LOG_FORMAT
+    value: text
+ingress:
+  enabled: true
+  className: nginx
+  tls:
+    - secretName: vyom-tls
+      hosts: [vyom.example.com]
+serviceMonitor:
+  enabled: true
+  tokenSecret:
+    name: vyom-metrics-token
+networkPolicy:
+  enabled: true
+persistence:
+  storageClass: standard

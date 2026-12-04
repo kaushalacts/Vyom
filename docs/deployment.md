@@ -29,6 +29,40 @@ Configuration comes from environment variables (`VYOM_*`) or a `vyom.yaml` mount
 required; publish the port only on `127.0.0.1` or behind a TLS-terminating proxy. The image's
 health check runs `vyom healthcheck`, which needs no shell.
 
+## Kubernetes
+
+A Helm chart is in `deploy/helm/vyom`. It runs one replica (the database is SQLite on a
+PersistentVolumeClaim, so pods are replaced, never run side by side) with the same hardening as
+Compose: non-root, read-only root filesystem, all capabilities dropped, `RuntimeDefault` seccomp
+and no service-account token.
+
+```bash
+kubectl create secret generic vyom-credentials \
+  --from-literal=VYOM_AKAMAI_CLIENT_TOKEN=... --from-literal=VYOM_AZURE_KEY=...
+helm install vyom deploy/helm/vyom --set credentials.existingSecret=vyom-credentials
+kubectl exec deploy/vyom -- /vyom token create --name me --scope admin
+kubectl port-forward svc/vyom 8080:8080        # dashboard on http://127.0.0.1:8080
+helm test vyom                                 # checks /api/v1/health through the Service
+```
+
+Every key of the credentials Secret becomes an environment variable, so provider configs
+reference them by name as usual (`--credential account_key_env=VYOM_AZURE_KEY`). Settings for
+`vyom.yaml` go under `config:` in the values and are mounted at `/etc/vyom/vyom.yaml`; the chart
+sets the database path, listen address and port itself.
+
+| Value | Default | |
+|---|---|---|
+| `image.tag` / `image.digest` | chart `appVersion` | Image to run; a digest takes precedence |
+| `persistence.enabled`, `.size`, `.existingClaim` | `true`, `5Gi` | The claim is kept on uninstall (`persistence.retain`) |
+| `credentials.existingSecret` | | Secret whose keys become environment variables |
+| `config` | `{}` | Contents of `vyom.yaml` |
+| `ingress.enabled` | `false` | Put TLS in front: API tokens travel in headers |
+| `serviceMonitor.enabled` | `false` | Prometheus Operator; needs `serviceMonitor.tokenSecret.name` holding a read token |
+| `networkPolicy.enabled` | `false` | Ingress to port 8080 from the namespace, or from `networkPolicy.from` |
+| `resources.limits.memory` | `1Gi` | Raise with `config.optimization.concurrency` |
+
+See `deploy/helm/vyom/values.yaml` for the rest.
+
 ## Prometheus
 
 ```bash

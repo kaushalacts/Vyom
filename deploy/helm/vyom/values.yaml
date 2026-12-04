@@ -1,0 +1,171 @@
+# Default values for the Vyom chart.
+
+image:
+  repository: ghcr.io/kaushalacts/vyom
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # Pin an exact image; takes precedence over tag. e.g. sha256:...
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Vyom keeps its state in SQLite on a single volume, so it runs as exactly one
+# replica, replaced with the Recreate strategy. There is no replicaCount.
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # Vyom never calls the Kubernetes API.
+  automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: vyom.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: vyom-tls
+  #    hosts: [vyom.example.com]
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    # Image encodes are memory-heavy; raise this with config.optimization.concurrency.
+    memory: 1Gi
+
+persistence:
+  # The database (vyom.db) lives here. Without persistence it is lost on restart.
+  enabled: true
+  # Use an existing PersistentVolumeClaim instead of creating one.
+  existingClaim: ""
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  annotations: {}
+  # Keep the claim when the release is uninstalled.
+  retain: true
+
+# Scratch space for image encodes (VYOM_TEMP_DIR).
+tmp:
+  sizeLimit: 2Gi
+
+# Contents of vyom.yaml, mounted read-only at /etc/vyom/vyom.yaml. Leave empty
+# to run on defaults and environment variables. The database path, listen
+# address and port are set by the chart and override what is here.
+# See configs/vyom.example.yaml for every setting.
+config: {}
+#  logging:
+#    level: info
+#    format: json
+#  pricing:
+#    currency: USD
+#    bandwidth_per_gb: 0.04
+#  optimization:
+#    concurrency: 2
+
+# Extra environment variables for the container.
+env: []
+#  - name: VYOM_LOG_LEVEL
+#    value: debug
+
+# Provider credentials as environment variables. Provider configs reference
+# these names, e.g. --credential account_key_env=VYOM_AZURE_KEY.
+credentials:
+  # Name of an existing Secret whose keys become environment variables
+  # (VYOM_AZURE_KEY, VYOM_AKAMAI_CLIENT_TOKEN, ...). Recommended.
+  existingSecret: ""
+  # Or let the chart create the Secret from these values. They end up in the
+  # Helm release, so prefer existingSecret for anything real.
+  values: {}
+  #  VYOM_AKAMAI_CLIENT_TOKEN: ""
+  #  VYOM_AKAMAI_CLIENT_SECRET: ""
+  #  VYOM_AKAMAI_ACCESS_TOKEN: ""
+
+# Extra sources for environment variables, e.g. a Secret from an operator.
+envFrom: []
+
+livenessProbe:
+  httpGet:
+    path: /api/v1/health
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /api/v1/health
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+# Gives database migrations time on first start.
+startupProbe:
+  httpGet:
+    path: /api/v1/health
+    port: http
+  periodSeconds: 5
+  failureThreshold: 30
+
+# Prometheus Operator ServiceMonitor. /metrics needs an API token with the read
+# scope, kept in a Secret:
+#   kubectl exec deploy/<release>-vyom -- /vyom token create --name prometheus --scope read
+#   kubectl create secret generic vyom-metrics-token --from-literal=token=<token>
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}
+  tokenSecret:
+    name: ""
+    key: token
+
+# Restrict ingress to the pod. Egress stays open: Vyom calls the CDN and
+# storage provider APIs.
+networkPolicy:
+  enabled: false
+  # Extra peers allowed to reach port 8080 (namespaceSelector / podSelector / ipBlock).
+  # Empty allows every pod in the release namespace.
+  from: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+extraVolumes: []
+extraVolumeMounts: []

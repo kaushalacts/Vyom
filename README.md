@@ -68,7 +68,8 @@ go build -o vyom ./cmd/vyom
 ./vyom serve                                  # dashboard on http://127.0.0.1:8080
 ```
 
-Prefer containers? `docker compose up -d`. See [deployment](docs/deployment.md).
+Prefer containers? `docker compose up -d`, or `helm install vyom deploy/helm/vyom` on Kubernetes.
+See [deployment](docs/deployment.md).
 
 ## Docs
 
@@ -78,7 +79,7 @@ Prefer containers? `docker compose up -d`. See [deployment](docs/deployment.md).
 | [Providers](docs/providers.md) | Azure Blob, S3 and Akamai setup, auth and limits |
 | [Configuration](docs/configuration.md) | `vyom.yaml`, secrets, CLI reference |
 | [Dashboard & API](docs/api.md) | Dashboard, REST API, tokens and Prometheus metrics |
-| [Deployment](docs/deployment.md) | Docker, Compose, releases |
+| [Deployment](docs/deployment.md) | Docker, Compose, Kubernetes (Helm), releases |
 | [Demo](demo/README.md) | The offline demo dataset |
 | [Roadmap](docs/roadmap.md) | What's done and what's next |
 

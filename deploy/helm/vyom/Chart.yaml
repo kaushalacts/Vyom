@@ -1,0 +1,14 @@
+apiVersion: v2
+name: vyom
+description: CDN media observability. Finds the media assets that use the most CDN bandwidth and shrinks them safely.
+type: application
+# The chart's own version. Bump it on every change to the chart.
+version: 0.1.0
+# The Vyom release the chart deploys by default (image tag, without the "v").
+appVersion: "0.2.0"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/kaushalacts/Vyom
+sources:
+  - https://github.com/kaushalacts/Vyom
+icon: https://raw.githubusercontent.com/kaushalacts/Vyom/main/docs/brand/vyom-logo-light.svg
+keywords: [cdn, akamai, observability, image-optimization, webp]

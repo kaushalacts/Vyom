@@ -114,6 +114,55 @@ jobs:
       - name: Dashboard tests
         run: go test -count=1 ./internal/web/...
 
+  helm:
+    # Lints the Helm chart and renders it with its default, full and minimal
+    # values. Helm is built from source through the Go module proxy, so its
+    # checksums are verified the same way as the Go tools above.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HELM_VERSION: "v3.22.1"
+      CHART: deploy/helm/vyom
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - name: Install Helm
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "helm.sh/helm/v3/cmd/helm@${HELM_VERSION}"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Lint
+        run: |
+          helm lint --strict "$CHART"
+          for f in "$CHART"/ci/*-values.yaml; do helm lint --strict "$CHART" -f "$f"; done
+      - name: Render and check
+        run: |
+          set -euo pipefail
+          helm template vyom "$CHART" > default.yaml
+          grep -q '^kind: Deployment' default.yaml
+          grep -q '^kind: PersistentVolumeClaim' default.yaml
+          grep -q 'replicas: 1' default.yaml
+          grep -q 'type: Recreate' default.yaml
+          ! grep -q '^kind: Secret' default.yaml
+
+          helm template vyom "$CHART" -f "$CHART/ci/full-values.yaml" > full.yaml
+          for kind in ConfigMap Secret Ingress ServiceMonitor NetworkPolicy; do
+            grep -q "^kind: $kind" full.yaml || { echo "::error::no $kind rendered"; exit 1; }
+          done
+          grep -q -- '--config=/etc/vyom/vyom.yaml' full.yaml
+
+          helm template vyom "$CHART" -f "$CHART/ci/minimal-values.yaml" > minimal.yaml
+          ! grep -q '^kind: PersistentVolumeClaim' minimal.yaml
+          grep -q 'name: vyom-credentials' minimal.yaml
+
+          # Conflicting or incomplete values must fail to render.
+          ! helm template vyom "$CHART" --set credentials.existingSecret=a --set credentials.values.X=b
+          ! helm template vyom "$CHART" --set serviceMonitor.enabled=true
+
   docker:
     # Builds the image for both architectures (cross-compiled, no emulation),
     # then runs the amd64 build and checks it end to end.
