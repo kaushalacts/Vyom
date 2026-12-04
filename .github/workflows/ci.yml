@@ -122,6 +122,8 @@ jobs:
     timeout-minutes: 15
     env:
       HELM_VERSION: "v3.22.1"
+      # A source build of Helm defaults to Kubernetes v1.20; the chart needs 1.25+.
+      KUBE_VERSION: "1.33.0"
       CHART: deploy/helm/vyom
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -137,31 +139,36 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Lint
         run: |
-          helm lint --strict "$CHART"
-          for f in "$CHART"/ci/*-values.yaml; do helm lint --strict "$CHART" -f "$f"; done
+          helm lint --strict --kube-version "$KUBE_VERSION" "$CHART"
+          for f in "$CHART"/ci/*-values.yaml; do
+            helm lint --strict --kube-version "$KUBE_VERSION" "$CHART" -f "$f"
+          done
       - name: Render and check
         run: |
           set -euo pipefail
-          helm template vyom "$CHART" > default.yaml
-          grep -q '^kind: Deployment' default.yaml
-          grep -q '^kind: PersistentVolumeClaim' default.yaml
-          grep -q 'replicas: 1' default.yaml
-          grep -q 'type: Recreate' default.yaml
-          ! grep -q '^kind: Secret' default.yaml
+          render() { helm template vyom "$CHART" --kube-version "$KUBE_VERSION" "$@"; }
+          has() { grep -q -- "$1" "$2" || { echo "::error::$2: expected '$1'"; exit 1; }; }
+          lacks() { if grep -q -- "$1" "$2"; then echo "::error::$2: unexpected '$1'"; exit 1; fi; }
+          fails() { if render "$@" > /dev/null 2>&1; then echo "::error::rendered with $*"; exit 1; fi; }
 
-          helm template vyom "$CHART" -f "$CHART/ci/full-values.yaml" > full.yaml
-          for kind in ConfigMap Secret Ingress ServiceMonitor NetworkPolicy; do
-            grep -q "^kind: $kind" full.yaml || { echo "::error::no $kind rendered"; exit 1; }
-          done
-          grep -q -- '--config=/etc/vyom/vyom.yaml' full.yaml
+          render > default.yaml
+          has '^kind: Deployment' default.yaml
+          has '^kind: PersistentVolumeClaim' default.yaml
+          has 'replicas: 1' default.yaml
+          has 'type: Recreate' default.yaml
+          lacks '^kind: Secret' default.yaml
 
-          helm template vyom "$CHART" -f "$CHART/ci/minimal-values.yaml" > minimal.yaml
-          ! grep -q '^kind: PersistentVolumeClaim' minimal.yaml
-          grep -q 'name: vyom-credentials' minimal.yaml
+          render -f "$CHART/ci/full-values.yaml" > full.yaml
+          for kind in ConfigMap Secret Ingress ServiceMonitor NetworkPolicy; do has "^kind: $kind" full.yaml; done
+          has '--config=/etc/vyom/vyom.yaml' full.yaml
+
+          render -f "$CHART/ci/minimal-values.yaml" > minimal.yaml
+          lacks '^kind: PersistentVolumeClaim' minimal.yaml
+          has 'name: vyom-credentials' minimal.yaml
 
           # Conflicting or incomplete values must fail to render.
-          ! helm template vyom "$CHART" --set credentials.existingSecret=a --set credentials.values.X=b
-          ! helm template vyom "$CHART" --set serviceMonitor.enabled=true
+          fails --set credentials.existingSecret=a --set credentials.values.X=b
+          fails --set serviceMonitor.enabled=true
 
   docker:
     # Builds the image for both architectures (cross-compiled, no emulation),
