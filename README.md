@@ -48,7 +48,7 @@ optimizes them, without touching the originals.
 demo/run.sh
 ```
 
-**Or point it at your own:**
+**Or point it at your own** (needs Go 1.27+ to build from source):
 
 ```bash
 go build -o vyom ./cmd/vyom
