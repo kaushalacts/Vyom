@@ -20,7 +20,8 @@ much would optimizing them save?* This page records what is built and what comes
 | CI | Lint, race tests, vulnerability scanning and cross-builds on every pull request | #11 |
 | — | Bilingual logo, dashboard branding, README screenshot | #12 |
 | M10 | Container image, Docker Compose, Prometheus metrics, tagged releases | #13 |
-| M11 | Amazon S3 and S3-compatible storage (MinIO, Cloudflare R2): static keys or the AWS default credential chain | — |
+| M11 | Amazon S3 and S3-compatible storage (MinIO, Cloudflare R2): static keys or the AWS default credential chain | #18 |
+| M12 | Helm chart for Kubernetes: hardened single-replica Deployment, PVC, Ingress, ServiceMonitor, NetworkPolicy, `helm test` | — |
 
 ## Next
 
@@ -41,7 +42,7 @@ Tag `v0.2.0` to publish binaries and the container image (see [Releases](deploym
 
 ### Planned
 
-- **Kubernetes:** a Helm chart (previously M12).
+- **Helm chart publishing:** package the chart and push it to an OCI registry on release.
 - **More CDNs:** CloudFront, Cloudflare and Fastly connectors behind the existing CDN interface.
 - **More storage:** Google Cloud Storage behind the existing storage interface. (S3, R2 and
   MinIO are covered by the `s3` connector; dedicated `r2` and `minio` types are not needed.)

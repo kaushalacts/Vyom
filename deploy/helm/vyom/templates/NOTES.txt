@@ -1,0 +1,25 @@
+Vyom is running in namespace {{ .Release.Namespace }}.
+
+1. Create an API token to sign in to the dashboard:
+
+     kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "vyom.fullname" . }} -- /vyom token create --name me --scope admin
+
+2. Open the dashboard:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+     http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else }}
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "vyom.fullname" . }} 8080:{{ .Values.service.port }}
+     then visit http://127.0.0.1:8080
+{{- end }}
+
+3. Add providers and run a scan (credentials come from environment variables):
+
+     kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "vyom.fullname" . }} -- /vyom provider add storage azure_blob --name prod \
+       --option account=<account> --option container=<container> --credential account_key_env=VYOM_AZURE_KEY
+     kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "vyom.fullname" . }} -- /vyom doctor
+{{- if not .Values.persistence.enabled }}
+
+WARNING: persistence is disabled. The database, tokens and scan history are lost when the pod restarts.
+{{- end }}

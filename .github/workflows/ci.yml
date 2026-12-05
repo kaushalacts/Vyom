@@ -114,6 +114,62 @@ jobs:
       - name: Dashboard tests
         run: go test -count=1 ./internal/web/...
 
+  helm:
+    # Lints the Helm chart and renders it with its default, full and minimal
+    # values. Helm is built from source through the Go module proxy, so its
+    # checksums are verified the same way as the Go tools above.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HELM_VERSION: "v3.22.1"
+      # A source build of Helm defaults to Kubernetes v1.20; the chart needs 1.25+.
+      KUBE_VERSION: "1.33.0"
+      CHART: deploy/helm/vyom
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - name: Install Helm
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "helm.sh/helm/v3/cmd/helm@${HELM_VERSION}"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Lint
+        run: |
+          helm lint --strict --kube-version "$KUBE_VERSION" "$CHART"
+          for f in "$CHART"/ci/*-values.yaml; do
+            helm lint --strict --kube-version "$KUBE_VERSION" "$CHART" -f "$f"
+          done
+      - name: Render and check
+        run: |
+          set -euo pipefail
+          render() { helm template vyom "$CHART" --kube-version "$KUBE_VERSION" "$@"; }
+          has() { grep -q -- "$1" "$2" || { echo "::error::$2: expected '$1'"; exit 1; }; }
+          lacks() { if grep -q -- "$1" "$2"; then echo "::error::$2: unexpected '$1'"; exit 1; fi; }
+          fails() { if render "$@" > /dev/null 2>&1; then echo "::error::rendered with $*"; exit 1; fi; }
+
+          render > default.yaml
+          has '^kind: Deployment' default.yaml
+          has '^kind: PersistentVolumeClaim' default.yaml
+          has 'replicas: 1' default.yaml
+          has 'type: Recreate' default.yaml
+          lacks '^kind: Secret' default.yaml
+
+          render -f "$CHART/ci/full-values.yaml" > full.yaml
+          for kind in ConfigMap Secret Ingress ServiceMonitor NetworkPolicy; do has "^kind: $kind" full.yaml; done
+          has '--config=/etc/vyom/vyom.yaml' full.yaml
+
+          render -f "$CHART/ci/minimal-values.yaml" > minimal.yaml
+          lacks '^kind: PersistentVolumeClaim' minimal.yaml
+          has 'name: vyom-credentials' minimal.yaml
+
+          # Conflicting or incomplete values must fail to render.
+          fails --set credentials.existingSecret=a --set credentials.values.X=b
+          fails --set serviceMonitor.enabled=true
+
   docker:
     # Builds the image for both architectures (cross-compiled, no emulation),
     # then runs the amd64 build and checks it end to end.

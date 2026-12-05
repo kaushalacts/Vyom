@@ -1,0 +1,31 @@
+# `helm test <release>`: checks the Service answers /api/v1/health. The image
+# has no shell or curl, so the check is Vyom's own healthcheck command.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "vyom.fullname" . }}-test-health
+  labels:
+    {{- include "vyom.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    {{- toYaml .Values.podSecurityContext | nindent 4 }}
+  containers:
+    - name: healthcheck
+      image: {{ include "vyom.image" . | quote }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      args:
+        - healthcheck
+        - --url=http://{{ include "vyom.fullname" . }}:{{ .Values.service.port }}/api/v1/health
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi
