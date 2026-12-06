@@ -26,11 +26,15 @@ func newInitCmd(log *logging.Logger, db repository.DB, cfg config.Config) *cobra
 By default this creates ./vyom.yaml and ./vyom.db in the current directory.
 Use --config to specify a different location.
 
-After init, configure your providers:
-  vyom provider add cdn akamai --name prod --option host=<host> --option cp_codes=<code> \
-    --credential client_token_env=VYOM_AKAMAI_CLIENT_TOKEN ...
-  vyom provider add storage azure_blob --name prod --option account=<account> --option container=<container>
-  vyom provider add storage s3 --name prod --option bucket=<bucket> --option region=<region>`,
+After init, add one CDN and the storage your images live in. Any CDN works
+with any storage; add several storage providers if you use more than one.
+
+  Storage (one or more):
+    vyom provider add storage azure_blob --name prod --option account=<account> --option container=<container>
+    vyom provider add storage s3 --name prod --option bucket=<bucket> --option region=<region>
+  CDN:
+    vyom provider add cdn akamai --name prod --option host=<host> --option cp_codes=<code> \
+      --credential client_token_env=VYOM_AKAMAI_CLIENT_TOKEN ...`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			configPath, _ := cmd.Flags().GetString("config")
 			if configPath == "" {
