@@ -114,6 +114,126 @@ jobs:
       - name: Dashboard tests
         run: go test -count=1 ./internal/web/...
 
+  helm:
+    # Lints the Helm chart and renders it with its default, full and minimal
+    # values. Helm is built from source through the Go module proxy, so its
+    # checksums are verified the same way as the Go tools above.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HELM_VERSION: "v3.22.1"
+      # A source build of Helm defaults to Kubernetes v1.20; the chart needs 1.25+.
+      KUBE_VERSION: "1.33.0"
+      CHART: deploy/helm/vyom
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - name: Install Helm
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "helm.sh/helm/v3/cmd/helm@${HELM_VERSION}"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Lint
+        run: |
+          helm lint --strict --kube-version "$KUBE_VERSION" "$CHART"
+          for f in "$CHART"/ci/*-values.yaml; do
+            helm lint --strict --kube-version "$KUBE_VERSION" "$CHART" -f "$f"
+          done
+      - name: Render and check
+        run: |
+          set -euo pipefail
+          render() { helm template vyom "$CHART" --kube-version "$KUBE_VERSION" "$@"; }
+          has() { grep -q -- "$1" "$2" || { echo "::error::$2: expected '$1'"; exit 1; }; }
+          lacks() { if grep -q -- "$1" "$2"; then echo "::error::$2: unexpected '$1'"; exit 1; fi; }
+          fails() { if render "$@" > /dev/null 2>&1; then echo "::error::rendered with $*"; exit 1; fi; }
+
+          render > default.yaml
+          has '^kind: Deployment' default.yaml
+          has '^kind: PersistentVolumeClaim' default.yaml
+          has 'replicas: 1' default.yaml
+          has 'type: Recreate' default.yaml
+          lacks '^kind: Secret' default.yaml
+
+          render -f "$CHART/ci/full-values.yaml" > full.yaml
+          for kind in ConfigMap Secret Ingress ServiceMonitor NetworkPolicy; do has "^kind: $kind" full.yaml; done
+          has '--config=/etc/vyom/vyom.yaml' full.yaml
+
+          render -f "$CHART/ci/minimal-values.yaml" > minimal.yaml
+          lacks '^kind: PersistentVolumeClaim' minimal.yaml
+          has 'name: vyom-credentials' minimal.yaml
+
+          # Conflicting or incomplete values must fail to render.
+          fails --set credentials.existingSecret=a --set credentials.values.X=b
+          fails --set serviceMonitor.enabled=true
+
+  helm-e2e:
+    # Installs the chart on a throwaway kind cluster with the image built from
+    # this commit, then checks health, helm test, the API and that the
+    # database survives a pod restart. kind and Helm are built from source
+    # through the Go module proxy.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HELM_VERSION: "v3.22.1"
+      KIND_VERSION: "v0.33.0"
+      CHART: deploy/helm/vyom
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - name: Install Helm and kind
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "helm.sh/helm/v3/cmd/helm@${HELM_VERSION}"
+          GOBIN="$RUNNER_TEMP/bin" go install "sigs.k8s.io/kind@${KIND_VERSION}"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build the image
+        run: docker build --build-arg VERSION=ci -t vyom:ci .
+      - name: Create the cluster
+        run: |
+          kind create cluster --name vyom --wait 120s
+          kind load docker-image vyom:ci --name vyom
+      - name: Install the chart
+        run: |
+          helm install vyom "$CHART" --wait --timeout 5m \
+            --set image.repository=vyom --set image.tag=ci --set image.pullPolicy=Never \
+            --set config.logging.level=debug
+      - name: Check the release
+        run: |
+          set -euo pipefail
+          helm test vyom --timeout 2m
+          kubectl get deploy vyom -o jsonpath='{.spec.template.spec.securityContext.runAsUser}' | grep -qx 65532
+          kubectl exec deploy/vyom -- /vyom version | grep -q '^vyom ci '
+
+          kubectl port-forward svc/vyom 8080:8080 > /dev/null 2>&1 &
+          pf=$!
+          for i in $(seq 1 20); do curl -sf localhost:8080/api/v1/health > /dev/null && break; sleep 1; done
+          [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/scans)" = 401 ]
+          token=$(kubectl exec deploy/vyom -- /vyom token create --name ci --scope read 2>/dev/null)
+          curl -sf -H "Authorization: Bearer $token" localhost:8080/api/v1/me | grep -q '"name":"ci"'
+          curl -sf -H "Authorization: Bearer $token" localhost:8080/metrics | grep -q '^vyom_build_info{'
+          kill $pf
+
+          # The database is on the PVC: the token still works after a restart.
+          kubectl rollout restart deploy/vyom
+          kubectl rollout status deploy/vyom --timeout 3m
+          kubectl port-forward svc/vyom 8080:8080 > /dev/null 2>&1 &
+          for i in $(seq 1 20); do curl -sf localhost:8080/api/v1/health > /dev/null && break; sleep 1; done
+          curl -sf -H "Authorization: Bearer $token" localhost:8080/api/v1/me | grep -q '"name":"ci"'
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get all,pvc -o wide || true
+          kubectl describe pods || true
+          kubectl logs deploy/vyom --tail 100 || true
+
   docker:
     # Builds the image for both architectures (cross-compiled, no emulation),
     # then runs the amd64 build and checks it end to end.
