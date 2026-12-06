@@ -170,6 +170,70 @@ jobs:
           fails --set credentials.existingSecret=a --set credentials.values.X=b
           fails --set serviceMonitor.enabled=true
 
+  helm-e2e:
+    # Installs the chart on a throwaway kind cluster with the image built from
+    # this commit, then checks health, helm test, the API and that the
+    # database survives a pod restart. kind and Helm are built from source
+    # through the Go module proxy.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HELM_VERSION: "v3.22.1"
+      KIND_VERSION: "v0.33.0"
+      CHART: deploy/helm/vyom
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - name: Install Helm and kind
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "helm.sh/helm/v3/cmd/helm@${HELM_VERSION}"
+          GOBIN="$RUNNER_TEMP/bin" go install "sigs.k8s.io/kind@${KIND_VERSION}"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build the image
+        run: docker build --build-arg VERSION=ci -t vyom:ci .
+      - name: Create the cluster
+        run: |
+          kind create cluster --name vyom --wait 120s
+          kind load docker-image vyom:ci --name vyom
+      - name: Install the chart
+        run: |
+          helm install vyom "$CHART" --wait --timeout 5m \
+            --set image.repository=vyom --set image.tag=ci --set image.pullPolicy=Never \
+            --set config.logging.level=debug
+      - name: Check the release
+        run: |
+          set -euo pipefail
+          helm test vyom --timeout 2m
+          kubectl get deploy vyom -o jsonpath='{.spec.template.spec.securityContext.runAsUser}' | grep -qx 65532
+          kubectl exec deploy/vyom -- /vyom version | grep -q '^vyom ci '
+
+          kubectl port-forward svc/vyom 8080:8080 > /dev/null 2>&1 &
+          pf=$!
+          for i in $(seq 1 20); do curl -sf localhost:8080/api/v1/health > /dev/null && break; sleep 1; done
+          [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/v1/scans)" = 401 ]
+          token=$(kubectl exec deploy/vyom -- /vyom token create --name ci --scope read 2>/dev/null)
+          curl -sf -H "Authorization: Bearer $token" localhost:8080/api/v1/me | grep -q '"name":"ci"'
+          curl -sf -H "Authorization: Bearer $token" localhost:8080/metrics | grep -q '^vyom_build_info{'
+          kill $pf
+
+          # The database is on the PVC: the token still works after a restart.
+          kubectl rollout restart deploy/vyom
+          kubectl rollout status deploy/vyom --timeout 3m
+          kubectl port-forward svc/vyom 8080:8080 > /dev/null 2>&1 &
+          for i in $(seq 1 20); do curl -sf localhost:8080/api/v1/health > /dev/null && break; sleep 1; done
+          curl -sf -H "Authorization: Bearer $token" localhost:8080/api/v1/me | grep -q '"name":"ci"'
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get all,pvc -o wide || true
+          kubectl describe pods || true
+          kubectl logs deploy/vyom --tail 100 || true
+
   docker:
     # Builds the image for both architectures (cross-compiled, no emulation),
     # then runs the amd64 build and checks it end to end.
