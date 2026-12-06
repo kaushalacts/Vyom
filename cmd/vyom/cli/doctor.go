@@ -117,6 +117,17 @@ func checkProvider(ctx context.Context, log *logging.Logger, cfg config.Config, 
 		health.Checks = append(health.Checks, c)
 	}
 
+	// 0. A connector for the type. Providers added before `provider add`
+	// refused unsupported types can still be in the database.
+	if !provider.Implemented(p.Kind, p.Type) {
+		fail(models.ProviderUnavailable, models.HealthCheck{
+			Name: "connector", Detail: provider.NotImplementedMessage(p.Kind, p.Type),
+			Hint: fmt.Sprintf("Remove it with 'vyom provider remove %s'; scans cannot use it", p.ID),
+		})
+		health.Message = "Connector not available in this release"
+		return health
+	}
+
 	// 1. Settings, validated by the connector itself.
 	if err := provider.Validate(p); err != nil {
 		fail(models.ProviderUnconfigured, models.HealthCheck{
@@ -157,16 +168,7 @@ func checkProvider(ctx context.Context, log *logging.Logger, cfg config.Config, 
 		return health
 	}
 
-	// 3. Connectivity, for connectors built into this binary.
-	if !provider.Implemented(p.Kind, p.Type) {
-		health.Message = "Configuration valid; connector not implemented yet"
-		health.Checks = append(health.Checks, models.HealthCheck{
-			Name: "connectivity", OK: true, Optional: true,
-			Detail: fmt.Sprintf("skipped (%s connector not implemented in this release)", p.Type),
-		})
-		return health
-	}
-
+	// 3. Connectivity.
 	pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
 	detail, err := ping(pingCtx, log, cfg, p)

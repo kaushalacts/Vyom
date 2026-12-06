@@ -134,3 +134,45 @@ func TestValidateRejectsSecretValues(t *testing.T) {
 		t.Errorf("valid name rejected: %v", err)
 	}
 }
+
+func TestNewConfigRejectsUnimplementedTypes(t *testing.T) {
+	akamaiOpts := map[string]string{"host": "akab-x.luna.akamaiapis.net", "cp_codes": "123"}
+	akamaiCreds := models.SecretRefs{ClientTokenEnv: "T", ClientSecretEnv: "S", AccessTokenEnv: "A"}
+	if _, err := NewConfig("cdn", "akamai", "ak", akamaiOpts, akamaiCreds); err != nil {
+		t.Fatalf("akamai: %v", err)
+	}
+	if _, err := NewConfig("storage", "s3", "s3", map[string]string{"bucket": "media", "region": "eu-west-1"}, models.SecretRefs{}); err != nil {
+		t.Fatalf("s3: %v", err)
+	}
+	if _, err := NewConfig("storage", "azure_blob", "az", map[string]string{"account": "acct01", "container": "img"}, models.SecretRefs{SASTokenEnv: "SAS"}); err != nil {
+		t.Fatalf("azure_blob: %v", err)
+	}
+
+	for _, tc := range []struct {
+		kind, typ string
+		want      []string
+	}{
+		{"cdn", "cloudfront", []string{`"cloudfront" is not supported yet`, "supported cdn types: akamai"}},
+		{"cdn", "cloudflare", []string{`"cloudflare" is not supported yet`, "supported cdn types: akamai"}},
+		{"cdn", "fastly", []string{`"fastly" is not supported yet`, "supported cdn types: akamai"}},
+		{"storage", "gcs", []string{`"gcs" is not supported yet`, "supported storage types: azure_blob, s3"}},
+		{"storage", "r2", []string{`type "s3"`, "endpoint="}},
+		{"storage", "minio", []string{`type "s3"`, "endpoint="}},
+	} {
+		_, err := NewConfig(tc.kind, tc.typ, "x", nil, models.SecretRefs{})
+		if !providererr.Is(err, providererr.KindUnsupported) {
+			t.Errorf("%s %s: err = %v, want unsupported", tc.kind, tc.typ, err)
+			continue
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s %s: %q does not mention %q", tc.kind, tc.typ, err, w)
+			}
+		}
+	}
+
+	// A type of the wrong kind is still a configuration error, not "unsupported".
+	if _, err := NewConfig("cdn", "s3", "x", nil, models.SecretRefs{}); !providererr.Is(err, providererr.KindConfiguration) {
+		t.Errorf("cdn s3: err = %v, want configuration", err)
+	}
+}
