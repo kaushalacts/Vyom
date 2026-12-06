@@ -1,5 +1,16 @@
 # Providers
 
+Vyom pairs one CDN with one or more storage providers, in any combination.
+
+| Kind | Supported types | Planned |
+|---|---|---|
+| CDN | `akamai` | CloudFront, Cloudflare, Fastly |
+| Storage | `azure_blob`, `s3` (also Cloudflare R2 and MinIO, through `endpoint`) | Google Cloud Storage |
+
+`vyom provider add` refuses a type without a connector and lists the supported ones; `r2` and
+`minio` point you to `s3`. `vyom doctor` flags any such provider saved by an earlier version, so
+it can be removed.
+
 ## Azure Blob Storage
 
 The connector is read-only for scans. It needs permission to **list** the container and **read** blobs.

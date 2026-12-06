@@ -100,6 +100,43 @@ func NewStorage(ctx context.Context, opts storage.FactoryOptions) (storage.Provi
 	return factory(ctx, opts)
 }
 
+// ImplementedCDNTypes returns the CDN types this binary can construct.
+func ImplementedCDNTypes() []models.ProviderType {
+	out := make([]models.ProviderType, 0, len(cdnFactories))
+	for t := range cdnFactories {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+// NotImplemented is the error for a type with no connector in this binary.
+func NotImplemented(kind models.ProviderKind, typ models.ProviderType) error {
+	return providererr.Unsupported(string(typ), "NewConfig", NotImplementedMessage(kind, typ))
+}
+
+// NotImplementedMessage explains that typ has no connector in this binary,
+// and what to use instead. Any CDN works with any storage, so it lists every
+// supported type of the requested kind.
+func NotImplementedMessage(kind models.ProviderKind, typ models.ProviderType) string {
+	supported := ImplementedStorageTypes()
+	if kind == models.KindCDN {
+		supported = ImplementedCDNTypes()
+	}
+	names := make([]string, len(supported))
+	for i, t := range supported {
+		names[i] = string(t)
+	}
+	msg := fmt.Sprintf("%s provider type %q is not supported yet; supported %s types: %s",
+		kind, typ, kind, strings.Join(names, ", "))
+	switch typ {
+	case models.ProviderR2, models.ProviderMinIO:
+		// Both speak the S3 API and are covered by the s3 connector.
+		msg = fmt.Sprintf("%s storage uses the s3 connector: add it as type \"s3\" with option endpoint=<URL> (see docs/providers.md)", typ)
+	}
+	return msg
+}
+
 // NewConfig builds and validates a provider configuration from user input,
 // the same way for the CLI and the API.
 func NewConfig(kind, typ, name string, options map[string]string, creds models.SecretRefs) (models.ProviderConfig, error) {
@@ -116,6 +153,9 @@ func NewConfig(kind, typ, name string, options map[string]string, creds models.S
 	}
 	if t.Kind() != k && t != models.ProviderMock {
 		return fail(fmt.Sprintf("type %s is not a %s provider", typ, kind))
+	}
+	if !Implemented(k, t) {
+		return models.ProviderConfig{}, NotImplemented(k, t)
 	}
 	if strings.TrimSpace(name) == "" {
 		return fail("a provider name is required")

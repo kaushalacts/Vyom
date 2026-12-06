@@ -448,6 +448,10 @@ func TestAdminValidation(t *testing.T) {
 	if r := e.do("POST", "/api/v1/providers", admin, secretPasted); r.status != 400 || !bytes.Contains(r.body, []byte("NAME of an environment variable")) {
 		t.Errorf("secret value: %d %s", r.status, r.body)
 	}
+	unbuilt := map[string]any{"kind": "cdn", "type": "cloudfront", "name": "cf"}
+	if r := e.do("POST", "/api/v1/providers", admin, unbuilt); r.status != 400 || !bytes.Contains(r.body, []byte("not supported yet")) {
+		t.Errorf("unimplemented type: %d %s", r.status, r.body)
+	}
 	if r := e.do("POST", "/api/v1/providers", admin, `{"kind":"storage","typo":1}`); r.status != 400 {
 		t.Errorf("unknown field: %d", r.status)
 	}
