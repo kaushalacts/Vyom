@@ -33,7 +33,7 @@ optimizes them, without touching the originals.
 
 ## Features
 
-- 🔌 **Connects** to Akamai (CDN) and Azure Blob Storage, Amazon S3, Cloudflare R2 or MinIO, read-only
+- 🔌 **Connects** any CDN to any storage, read-only: Akamai with Azure Blob Storage, Amazon S3, Cloudflare R2 or MinIO
 - 🧭 **Correlates** CDN URLs to stored objects, learning path mappings on its own
 - 📊 **Ranks** assets by impact: delivered bytes × requests × projected savings
 - 🪄 **Optimizes** to WebP with an SSIM/PSNR quality gate, in pure Go (no cgo)
@@ -50,17 +50,31 @@ demo/run.sh
 
 **Or point it at your own** (needs Go 1.27+ to build from source):
 
+Vyom pairs **one CDN** (where the traffic comes from) with **one or more storage providers**
+(where the images live). Any CDN works with any storage, so add the ones your company uses:
+
+| CDN (traffic) | Storage (images) |
+|---|---|
+| Akamai | Azure Blob Storage |
+| *CloudFront, Cloudflare, Fastly: planned* | Amazon S3, Cloudflare R2, MinIO (`s3`) |
+| | *Google Cloud Storage: planned* |
+
 ```bash
 go build -o vyom ./cmd/vyom
 ./vyom init                                   # creates vyom.yaml + vyom.db
+
+# 1. Storage: where your images live. Pick yours; add more than one if you use several.
 ./vyom provider add storage azure_blob --name prod --option account=<acct> --option container=<c>
-#   or: ./vyom provider add storage s3 --name prod --option bucket=<bucket> --option region=<region>
+./vyom provider add storage s3 --name prod --option bucket=<bucket> --option region=<region>
+
+# 2. CDN: where your traffic comes from.
 ./vyom provider add cdn akamai --name prod --option host=<akab-….akamaiapis.net> --option cp_codes=<code> \
   --credential client_token_env=VYOM_AKAMAI_CLIENT_TOKEN \
   --credential client_secret_env=VYOM_AKAMAI_CLIENT_SECRET \
   --credential access_token_env=VYOM_AKAMAI_ACCESS_TOKEN
 ./vyom doctor                                 # check connectivity
 
+# 3. Scan: one CDN, and every storage it serves from (repeat --storage).
 ./vyom scan --cdn <id> --storage <id> --from 2026-11-01 --to 2026-11-29
 ./vyom report                                 # what to fix, and what it's worth
 ./vyom optimize                               # dry run: measure real savings
