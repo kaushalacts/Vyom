@@ -7,7 +7,7 @@ type: application
 # These values apply only when installing from a source checkout.
 version: 0.1.0
 # The Vyom release the chart deploys by default (image tag, without the "v").
-appVersion: "0.2.0"
+appVersion: "0.3.0"
 kubeVersion: ">=1.25.0-0"
 home: https://github.com/kaushalacts/Vyom
 sources:
