@@ -170,6 +170,9 @@ jobs:
           fails --set credentials.existingSecret=a --set credentials.values.X=b
           fails --set serviceMonitor.enabled=true
 
+          # The release workflow packages the chart with the tag's version.
+          helm package "$CHART" --version 0.0.0-ci --app-version 0.0.0-ci --destination "$RUNNER_TEMP"
+
   helm-e2e:
     # Installs the chart on a throwaway kind cluster with the image built from
     # this commit, then checks health, helm test, the API and that the
@@ -199,6 +202,9 @@ jobs:
       - name: Create the cluster
         run: |
           kind create cluster --name vyom --wait 120s
+          # --wait covers the control plane only; helm test resolves the
+          # Service by name, so cluster DNS must be up first.
+          kubectl -n kube-system rollout status deploy/coredns --timeout 2m
           kind load docker-image vyom:ci --name vyom
       - name: Install the chart
         run: |
@@ -233,6 +239,7 @@ jobs:
           kubectl get all,pvc -o wide || true
           kubectl describe pods || true
           kubectl logs deploy/vyom --tail 100 || true
+          kubectl logs pod/vyom-test-health || true
 
   docker:
     # Builds the image for both architectures (cross-compiled, no emulation),

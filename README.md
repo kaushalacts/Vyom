@@ -82,7 +82,7 @@ go build -o vyom ./cmd/vyom
 ./vyom serve                                  # dashboard on http://127.0.0.1:8080
 ```
 
-Prefer containers? `docker compose up -d`, or `helm install vyom deploy/helm/vyom` on Kubernetes.
+Prefer containers? `docker compose up -d`, or `helm install vyom oci://ghcr.io/kaushalacts/charts/vyom` on Kubernetes.
 See [deployment](docs/deployment.md).
 
 ## Docs
