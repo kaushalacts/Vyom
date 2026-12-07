@@ -170,6 +170,9 @@ jobs:
           fails --set credentials.existingSecret=a --set credentials.values.X=b
           fails --set serviceMonitor.enabled=true
 
+          # The release workflow packages the chart with the tag's version.
+          helm package "$CHART" --version 0.0.0-ci --app-version 0.0.0-ci --destination "$RUNNER_TEMP"
+
   helm-e2e:
     # Installs the chart on a throwaway kind cluster with the image built from
     # this commit, then checks health, helm test, the API and that the

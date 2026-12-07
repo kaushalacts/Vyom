@@ -36,10 +36,15 @@ PersistentVolumeClaim, so pods are replaced, never run side by side) with the sa
 Compose: non-root, read-only root filesystem, all capabilities dropped, `RuntimeDefault` seccomp
 and no service-account token.
 
+Each release publishes the chart to `oci://ghcr.io/kaushalacts/charts/vyom` and attaches it to
+the GitHub Release. The chart version equals the Vyom version, so chart `0.3.0` deploys image
+`0.3.0`. To install from a checkout instead, use `helm install vyom deploy/helm/vyom`.
+
 ```bash
 kubectl create secret generic vyom-credentials \
   --from-literal=VYOM_AKAMAI_CLIENT_TOKEN=... --from-literal=VYOM_AZURE_KEY=...
-helm install vyom deploy/helm/vyom --set credentials.existingSecret=vyom-credentials
+helm install vyom oci://ghcr.io/kaushalacts/charts/vyom --version 0.3.0 \
+  --set credentials.existingSecret=vyom-credentials
 kubectl exec deploy/vyom -- /vyom token create --name me --scope admin
 kubectl port-forward svc/vyom 8080:8080        # dashboard on http://127.0.0.1:8080
 helm test vyom                                 # checks /api/v1/health through the Service
@@ -76,4 +81,6 @@ Pushing a version tag (`git tag v0.2.0 && git push origin v0.2.0`) runs `.github
 tests, then `vyom_<version>_<os>_<arch>` archives for Linux, macOS and Windows on amd64 and
 arm64 with `SHA256SUMS` on the GitHub Release, and a multi-arch image on
 `ghcr.io/kaushalacts/vyom` tagged `<version>`, `<major>.<minor>` and `latest`, with an SBOM
-and build provenance attached.
+and build provenance attached. Once the image is pushed, the Helm chart is packaged with the
+tag's version as both chart version and `appVersion`, pushed to
+`oci://ghcr.io/kaushalacts/charts/vyom` and attached to the release.

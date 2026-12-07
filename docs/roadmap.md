@@ -20,32 +20,45 @@ much would optimizing them save?* This page records what is built and what comes
 | CI | Lint, race tests, vulnerability scanning and cross-builds on every pull request | #11 |
 | — | Bilingual logo, dashboard branding, README screenshot | #12 |
 | M10 | Container image, Docker Compose, Prometheus metrics, tagged releases | #13 |
+| — | First release, `v0.2.0`: binaries and container image | — |
 | M11 | Amazon S3 and S3-compatible storage (MinIO, Cloudflare R2): static keys or the AWS default credential chain | #18 |
-| M12 | Helm chart for Kubernetes: hardened single-replica Deployment, PVC, Ingress, ServiceMonitor, NetworkPolicy, `helm test` | — |
+| M12 | Helm chart for Kubernetes: hardened single-replica Deployment, PVC, Ingress, ServiceMonitor, NetworkPolicy, `helm test` | #21 |
+| — | README and tests: any CDN pairs with any storage | #22 |
+| — | `provider add` and `doctor` refuse connector types that are not built yet | #23 |
+| — | Releases publish the Helm chart to `oci://ghcr.io/kaushalacts/charts/vyom` | #24 |
 
 ## Next
+
+Work happens in this order, one pull request per step. Each step is merged with CI green
+before the next one starts.
+
+| # | Step | Status |
+|---|---|---|
+| 1 | Validation with real accounts (below) | **Blocked:** needs Akamai and Azure or S3 credentials. Deferred, not dropped |
+| 2 | Release `v0.3.0`: binaries, image and the first published Helm chart | Next, after the chart-publishing PR merges |
+| 3 | CloudFront connector | Planned |
+| 4 | Cloudflare connector | Planned |
+| 5 | Fastly connector | Planned |
+| 6 | Google Cloud Storage connector | Planned |
+
+Each new CDN connector implements `cdn.Provider`, is tested against a fake built from the
+provider's documentation, joins `cdnFakes` in `internal/scan/pairing_test.go` (so it pairs with
+every storage), and is registered in `cdnFactories` in `internal/provider/registry.go`, which is what makes
+`provider add` accept it.
 
 ### Validation with real accounts
 
 Every connector so far has been tested against fakes built from the providers' documentation,
-not against live accounts. Before more features, Vyom needs a run against a real Akamai account
-and a real Azure container or S3 bucket (a scan and an optimize dry run, which write nothing). In particular:
+not against live accounts. Vyom needs a run against a real Akamai account and a real Azure
+container or S3 bucket (a scan and an optimize dry run, which write nothing). In particular:
 
 - the Akamai URL reports' field names and value formats, which the documentation shows only in
   part;
 - how real CDN paths map to blob keys, and how much traffic correlation matches;
 - calibration with real images instead of synthetic ones.
 
-### First release
+### Later
 
-Tag `v0.2.0` to publish binaries and the container image (see [Releases](deployment.md#releases)).
-
-### Planned
-
-- **Helm chart publishing:** package the chart and push it to an OCI registry on release.
-- **More CDNs:** CloudFront, Cloudflare and Fastly connectors behind the existing CDN interface.
-- **More storage:** Google Cloud Storage behind the existing storage interface. (S3, R2 and
-  MinIO are covered by the `s3` connector; dedicated `r2` and `minio` types are not needed.)
 - **Formats:** AVIF output; reporting for video and other media, which is measured today but
   not optimized.
 - **Serving optimized copies:** guidance or automation for CDN content negotiation
