@@ -10,6 +10,7 @@ package scan_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -61,6 +62,7 @@ type storageFake struct {
 
 var cdnFakes = []cdnFake{
 	{models.ProviderAkamai, startAkamai},
+	{models.ProviderCloudFront, startCloudFront},
 }
 
 var storageFakes = []storageFake{
@@ -246,6 +248,39 @@ func startAkamai(t *testing.T, host string, objs []pairObject) (models.ProviderC
 		"AK_CS": "c2VjcmV0LWNsaWVudC1zZWNyZXQtdmFsdWU=",
 		"AK_AT": "akab-access-token-0123456789abcdef",
 	}
+}
+
+// --- Amazon CloudFront standard logs in an S3 bucket -----------------------
+
+// startCloudFront writes the traffic as one CloudFront standard log, the way
+// CloudFront delivers it to S3, and serves it from the fake S3 service. Each
+// URL is one request carrying all its bytes.
+func startCloudFront(t *testing.T, host string, objs []pairObject) (models.ProviderConfig, provider.MapResolver) {
+	t.Helper()
+	const dist = "E2QWRUHAPOMQZL"
+	when := pairWindow.Start.Add(9*24*time.Hour + 12*time.Hour)
+	var log strings.Builder
+	log.WriteString("#Version: 1.0\n#Fields: date time x-edge-location sc-bytes c-ip cs-method cs(Host) cs-uri-stem sc-status x-host-header\n")
+	for _, o := range objs {
+		fmt.Fprintf(&log, "%s\t%s\tFRA56-P1\t%d\t192.0.2.1\tGET\td111111abcdef8.cloudfront.net\t/%s\t200\t%s\n",
+			when.Format("2006-01-02"), when.Format("15:04:05"), o.bytes, o.key, host)
+	}
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = io.WriteString(zw, log.String())
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	key := "cf-logs/" + dist + "." + when.Format("2006-01-02-15") + ".a1b2c3d4.gz"
+	s3cfg, secrets := startS3(t, []pairObject{{key: key, data: gz.Bytes()}})
+	return models.ProviderConfig{
+		Kind: models.KindCDN, Type: models.ProviderCloudFront, Name: "cdn",
+		Options: map[string]string{
+			"bucket": s3cfg.Options["bucket"], "region": s3cfg.Options["region"], "endpoint": s3cfg.Options["endpoint"],
+			"prefix": "cf-logs/", "distribution_ids": dist,
+		},
+		Credentials: s3cfg.Credentials,
+	}, secrets
 }
 
 // --- Azure Blob Storage (Azurite-style path URLs) --------------------------

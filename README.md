@@ -33,7 +33,7 @@ optimizes them, without touching the originals.
 
 ## Features
 
-- 🔌 **Connects** any CDN to any storage, read-only: Akamai with Azure Blob Storage, Amazon S3, Cloudflare R2 or MinIO
+- 🔌 **Connects** any CDN to any storage, read-only: Akamai or CloudFront with Azure Blob Storage, Amazon S3, Cloudflare R2 or MinIO
 - 🧭 **Correlates** CDN URLs to stored objects, learning path mappings on its own
 - 📊 **Ranks** assets by impact: delivered bytes × requests × projected savings
 - 🪄 **Optimizes** to WebP with an SSIM/PSNR quality gate, in pure Go (no cgo)
@@ -56,8 +56,8 @@ Vyom pairs **one CDN** (where the traffic comes from) with **one or more storage
 | CDN (traffic) | Storage (images) |
 |---|---|
 | Akamai | Azure Blob Storage |
-| *CloudFront, Cloudflare, Fastly: planned* | Amazon S3, Cloudflare R2, MinIO (`s3`) |
-| | *Google Cloud Storage: planned* |
+| Amazon CloudFront (standard logs in S3) | Amazon S3, Cloudflare R2, MinIO (`s3`) |
+| *Cloudflare, Fastly: planned* | *Google Cloud Storage: planned* |
 
 ```bash
 go build -o vyom ./cmd/vyom
@@ -90,7 +90,7 @@ See [deployment](docs/deployment.md).
 | | |
 |---|---|
 | [How it works](docs/how-it-works.md) | Impact scoring, correlation, scans, optimization, calibration, safety |
-| [Providers](docs/providers.md) | Azure Blob, S3 and Akamai setup, auth and limits |
+| [Providers](docs/providers.md) | Azure Blob, S3, Akamai and CloudFront setup, auth and limits |
 | [Configuration](docs/configuration.md) | `vyom.yaml`, secrets, CLI reference |
 | [Dashboard & API](docs/api.md) | Dashboard, REST API, tokens and Prometheus metrics |
 | [Deployment](docs/deployment.md) | Docker, Compose, Kubernetes (Helm), releases |

@@ -68,6 +68,8 @@ container or S3 bucket (a scan and an optimize dry run, which write nothing). In
 
 - Akamai URL reports return at most the top 25,000 URLs per window and keep 92 days of data.
   Larger windows are marked partial.
+- CloudFront traffic comes from standard logs, delivered up to an hour late; logs partitioned
+  into folders by standard logging v2, and JSON or Parquet logs, are not read yet.
 - Optimized copies drop EXIF and ICC metadata.
 - The image optimizer handles JPEG, PNG and WebP input.
 

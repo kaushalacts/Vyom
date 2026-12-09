@@ -4,7 +4,7 @@ Vyom pairs one CDN with one or more storage providers, in any combination.
 
 | Kind | Supported types | Planned |
 |---|---|---|
-| CDN | `akamai` | CloudFront, Cloudflare, Fastly |
+| CDN | `akamai`, `cloudfront` | Cloudflare, Fastly |
 | Storage | `azure_blob`, `s3` (also Cloudflare R2 and MinIO, through `endpoint`) | Google Cloud Storage |
 
 `vyom provider add` refuses a type without a connector and lists the supported ones; `r2` and
@@ -151,3 +151,60 @@ URL dimension; the newer v2 traffic reports aggregate by CP code or hostname.
 - URL reports return at most the **top 25,000 URLs** per window. When a window hits that cap, Vyom keeps what it got and marks the result partial; use shorter windows or split CP codes across providers.
 - Data is kept for **92 days**, at day granularity.
 - The API allows 120 requests per minute per account; Vyom retries 429 and 5xx responses with backoff.
+
+## Amazon CloudFront
+
+CloudFront has no API that reports traffic per URL, so Vyom reads the distribution's
+**standard access logs** from the S3 bucket CloudFront delivers them to. It lists only the log
+files for the hours of the scan window and adds up requests and `sc-bytes` per URL. Real-time
+logs (Kinesis) are planned as a second source.
+
+**Prerequisites**
+- Standard logging turned on for each distribution, delivering to an S3 bucket (CloudFront
+  console → distribution → *Logging*). Vyom reads the classic log format, and standard logging
+  v2 to S3 in the W3C (plain text) format, as long as the file names are not partitioned
+  into folders.
+- A credential with `s3:ListBucket` and `s3:GetObject` on the log bucket (plus `kms:Decrypt`
+  if the bucket uses SSE-KMS). It does not need any CloudFront permission.
+
+| Option | Required | Meaning |
+|---|---|---|
+| `bucket` | yes | The log bucket. `name.s3.amazonaws.com`, as the console shows it, is accepted |
+| `distribution_ids` | yes | Comma-separated distribution IDs, e.g. `E2QWRUHAPOMQZL` |
+| `prefix` | no | The log prefix set on the distribution, used literally (include the trailing `/`) |
+| `region` | with static keys | The log bucket's region. With the default chain it can come from `AWS_REGION` or the profile |
+| `public_base_url` | no | Replaces scheme and host in every URL, e.g. `https://img.example.com` |
+| `url_scheme` | no | Scheme of the URLs, `https` (default) or `http` |
+| `auth` | no | `static` or `default`, as for the `s3` storage connector |
+| `profile` | no | Shared config profile (`~/.aws/config`) for `default` auth |
+| `concurrency` | no | Log files read at once, 1–64 (default 8) |
+| `endpoint`, `path_style` | no | S3 service override, for testing against a local S3 |
+| `source` | no | `s3` (default; the only source so far) |
+
+```bash
+# AWS default credential chain (recommended on AWS): no secret stored in Vyom.
+./vyom provider add cdn cloudfront --name prod \
+  --option bucket=my-cf-logs --option region=us-east-1 \
+  --option prefix=cloudfront/ --option distribution_ids=E2QWRUHAPOMQZL
+
+# Static access key from the environment
+export VYOM_CF_KEY_ID=... VYOM_CF_SECRET=...
+./vyom provider add cdn cloudfront --name prod \
+  --option bucket=my-cf-logs --option region=us-east-1 --option distribution_ids=E2QWRUHAPOMQZL \
+  --credential access_key_id_env=VYOM_CF_KEY_ID --credential secret_access_key_env=VYOM_CF_SECRET
+./vyom provider traffic <provider-id> --from 2026-11-01 --to 2026-11-29
+```
+
+**How URLs are built.** Each URL is `https://<host><cs-uri-stem>`, where the host is the one
+the viewer asked for (`x-host-header`, for example `img.example.com`), or the distribution's
+`d…cloudfront.net` domain when that is empty. The query string is ignored, so every variant
+of an image adds up to one URL. Set `public_base_url` when your storage knows the images under
+another hostname.
+
+**Limits to know**
+- CloudFront delivers logs **up to an hour late**, sometimes more, so the last hour of a
+  window that ends now may be incomplete.
+- Data is kept as long as the log bucket keeps it; the finest granularity is one hour.
+- A scan reads every log file in its window. On a busy distribution that is many files, so a
+  long window takes a while; raise `concurrency` to read more files at once.
+- A log file that cannot be read is skipped and the scan is marked partial.

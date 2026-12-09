@@ -81,6 +81,30 @@ func TestRequiredSecretsS3(t *testing.T) {
 	}
 }
 
+func TestCloudFrontConfig(t *testing.T) {
+	opts := func() map[string]string {
+		return map[string]string{"bucket": "cf-logs", "region": "us-east-1", "distribution_ids": "E2QWRUHAPOMQZL"}
+	}
+	cfg, err := NewConfig("cdn", "cloudfront", "cf", opts(), models.SecretRefs{})
+	if err != nil {
+		t.Fatalf("NewConfig: %v", err)
+	}
+	names, none, err := RequiredSecrets(cfg)
+	if err != nil || !none || len(names) != 0 {
+		t.Errorf("default chain: %v %v %v", names, none, err)
+	}
+	cfg, err = NewConfig("cdn", "cloudfront", "cf", opts(), models.SecretRefs{AccessKeyIDEnv: "K", SecretAccessKeyEnv: "S"})
+	if err != nil {
+		t.Fatalf("NewConfig static: %v", err)
+	}
+	if names, none, err = RequiredSecrets(cfg); err != nil || none || strings.Join(names, ",") != "K,S" {
+		t.Errorf("static: %v %v %v", names, none, err)
+	}
+	if _, err := NewConfig("cdn", "cloudfront", "cf", map[string]string{"bucket": "cf-logs"}, models.SecretRefs{}); !providererr.Is(err, providererr.KindConfiguration) {
+		t.Errorf("missing distribution_ids: err = %v, want configuration", err)
+	}
+}
+
 func TestNewCDN(t *testing.T) {
 	ctx := context.Background()
 	ak := models.ProviderConfig{
@@ -152,9 +176,8 @@ func TestNewConfigRejectsUnimplementedTypes(t *testing.T) {
 		kind, typ string
 		want      []string
 	}{
-		{"cdn", "cloudfront", []string{`"cloudfront" is not supported yet`, "supported cdn types: akamai"}},
-		{"cdn", "cloudflare", []string{`"cloudflare" is not supported yet`, "supported cdn types: akamai"}},
-		{"cdn", "fastly", []string{`"fastly" is not supported yet`, "supported cdn types: akamai"}},
+		{"cdn", "cloudflare", []string{`"cloudflare" is not supported yet`, "supported cdn types: akamai, cloudfront"}},
+		{"cdn", "fastly", []string{`"fastly" is not supported yet`, "supported cdn types: akamai, cloudfront"}},
 		{"storage", "gcs", []string{`"gcs" is not supported yet`, "supported storage types: azure_blob, s3"}},
 		{"storage", "r2", []string{`type "s3"`, "endpoint="}},
 		{"storage", "minio", []string{`type "s3"`, "endpoint="}},
