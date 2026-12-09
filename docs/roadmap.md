@@ -26,6 +26,7 @@ much would optimizing them save?* This page records what is built and what comes
 | — | README and tests: any CDN pairs with any storage | #22 |
 | — | `provider add` and `doctor` refuse connector types that are not built yet | #23 |
 | — | Releases publish the Helm chart to `oci://ghcr.io/kaushalacts/charts/vyom` | #24 |
+| — | Release `v0.3.0`: binaries, image and the first published Helm chart | — |
 
 ## Next
 
@@ -35,11 +36,10 @@ before the next one starts.
 | # | Step | Status |
 |---|---|---|
 | 1 | Validation with real accounts (below) | **Blocked:** needs Akamai and Azure or S3 credentials. Deferred, not dropped |
-| 2 | Release `v0.3.0`: binaries, image and the first published Helm chart | Next, after the chart-publishing PR merges |
-| 3 | CloudFront connector | Planned |
-| 4 | Cloudflare connector | Planned |
-| 5 | Fastly connector | Planned |
-| 6 | Google Cloud Storage connector | Planned |
+| 2 | CloudFront connector | **Next** |
+| 3 | Cloudflare connector | Planned |
+| 4 | Fastly connector | Planned |
+| 5 | Google Cloud Storage connector | Planned |
 
 Each new CDN connector implements `cdn.Provider`, is tested against a fake built from the
 provider's documentation, joins `cdnFakes` in `internal/scan/pairing_test.go` (so it pairs with
