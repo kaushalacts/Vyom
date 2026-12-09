@@ -14,6 +14,7 @@ import (
 
 	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/cdn/akamai"
+	"github.com/kaushalacts/vyom/internal/cdn/cloudfront"
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/storage"
 	"github.com/kaushalacts/vyom/internal/storage/azureblob"
@@ -29,7 +30,8 @@ var storageFactories = map[models.ProviderType]storage.Factory{
 
 // cdnFactories lists the CDN providers built into this binary.
 var cdnFactories = map[models.ProviderType]cdn.Factory{
-	models.ProviderAkamai: akamai.New,
+	models.ProviderAkamai:     akamai.New,
+	models.ProviderCloudFront: cloudfront.New,
 }
 
 // Implemented reports whether cfg's kind and type have a connector in this
@@ -187,14 +189,17 @@ func Validate(cfg models.ProviderConfig) error {
 	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderAkamai:
 		_, err := akamai.ParseSettings(cfg)
 		return err
+	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderCloudFront:
+		_, err := cloudfront.ParseSettings(cfg)
+		return err
 	}
 	return nil
 }
 
 // RequiredSecrets returns the environment variables a provider will read.
 // noneNeeded is true when the provider authenticates without any secret
-// reference (Azure with Microsoft Entra ID, S3 with the AWS default credential
-// chain). The settings must be valid.
+// reference (Azure with Microsoft Entra ID, S3 and CloudFront with the AWS
+// default credential chain). The settings must be valid.
 func RequiredSecrets(cfg models.ProviderConfig) (names []string, noneNeeded bool, err error) {
 	switch {
 	case cfg.Kind == models.KindStorage && cfg.Type == models.ProviderAzureBlob:
@@ -223,6 +228,13 @@ func RequiredSecrets(cfg models.ProviderConfig) (names []string, noneNeeded bool
 			return nil, false, err
 		}
 		return s.RequiredEnv(), false, nil
+	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderCloudFront:
+		s, err := cloudfront.ParseSettings(cfg)
+		if err != nil {
+			return nil, false, err
+		}
+		names := s.RequiredEnv()
+		return names, len(names) == 0, nil
 	}
 	return cfg.Credentials.Names(), false, nil
 }

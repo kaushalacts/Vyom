@@ -16,7 +16,7 @@ import (
 func TestDoctorFlagsUnimplementedConnector(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	for _, p := range []models.ProviderConfig{
-		{ID: "prv_cf", Kind: models.KindCDN, Type: models.ProviderCloudFront, Name: "cf", Enabled: true},
+		{ID: "prv_fastly", Kind: models.KindCDN, Type: models.ProviderFastly, Name: "fastly", Enabled: true},
 		{ID: "prv_gcs", Kind: models.KindStorage, Type: models.ProviderGCS, Name: "gcs", Enabled: true},
 	} {
 		h := checkProvider(context.Background(), log, config.Default(), p)
