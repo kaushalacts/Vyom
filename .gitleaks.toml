@@ -19,9 +19,12 @@ keywords = ["vyom_"]
 # allowlist with paths + regexes skips every matching path.)
 #   ZmFrZS1hY2NvdW50... = base64("fake-account-key-for-tests-only")
 #   c2VjcmV0LWNsaWVu... = base64("secret-client-secret-value")
+#   023e105f4ecef8ad... = the example zone ID from Cloudflare's API docs (zone
+#                         IDs are not secret; generic-api-key matches its shape)
 [[allowlists]]
 description = "Known fake test credentials"
 regexes = [
   '''^ZmFrZS1hY2NvdW50LWtleS1mb3ItdGVzdHMtb25seQ==$''',
   '''^c2VjcmV0LWNsaWVudC1zZWNyZXQtdmFsdWU=$''',
+  '''^023e105f4ecef8ad9ca31a8372d0c353$''',
 ]
