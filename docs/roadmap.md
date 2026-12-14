@@ -28,7 +28,7 @@ much would optimizing them save?* This page records what is built and what comes
 | — | Releases publish the Helm chart to `oci://ghcr.io/kaushalacts/charts/vyom` | #24 |
 | — | Release `v0.3.0`: binaries, image and the first published Helm chart | — |
 | M13 | Amazon CloudFront connector: per-URL requests and bytes from standard logs in S3 | #26 |
-| M14 | Cloudflare connector: GraphQL Analytics API, or Logpush HTTP request logs in R2/S3 | #PR |
+| M14 | Cloudflare connector: GraphQL Analytics API, or Logpush HTTP request logs in R2/S3 | #27 |
 
 ## Next
 
