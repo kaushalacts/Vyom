@@ -105,6 +105,37 @@ func TestCloudFrontConfig(t *testing.T) {
 	}
 }
 
+func TestCloudflareConfig(t *testing.T) {
+	const zone = "023e105f4ecef8ad9ca31a8372d0c353"
+	cfg, err := NewConfig("cdn", "cloudflare", "cf", map[string]string{"zone_ids": zone}, models.SecretRefs{APIKeyEnv: "CF_TOKEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names, none, err := RequiredSecrets(cfg); err != nil || none || strings.Join(names, ",") != "CF_TOKEN" {
+		t.Errorf("graphql: %v %v %v", names, none, err)
+	}
+	if _, err := NewConfig("cdn", "cloudflare", "cf", map[string]string{"zone_ids": zone}, models.SecretRefs{}); !providererr.Is(err, providererr.KindConfiguration) {
+		t.Errorf("graphql without a token: err = %v, want configuration", err)
+	}
+
+	cfg, err = NewConfig("cdn", "cloudflare", "cf", map[string]string{"source": "logpush", "bucket": "cf-logs", "region": "us-east-1"}, models.SecretRefs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names, none, err := RequiredSecrets(cfg); err != nil || !none || len(names) != 0 {
+		t.Errorf("logpush default auth: %v %v %v", names, none, err)
+	}
+	cfg, err = NewConfig("cdn", "cloudflare", "cf",
+		map[string]string{"source": "logpush", "bucket": "cf-logs", "r2_account_id": zone},
+		models.SecretRefs{AccessKeyIDEnv: "K", SecretAccessKeyEnv: "S"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names, none, err := RequiredSecrets(cfg); err != nil || none || strings.Join(names, ",") != "K,S" {
+		t.Errorf("logpush static: %v %v %v", names, none, err)
+	}
+}
+
 func TestNewCDN(t *testing.T) {
 	ctx := context.Background()
 	ak := models.ProviderConfig{
@@ -116,9 +147,9 @@ func TestNewCDN(t *testing.T) {
 	if err != nil || p.Name() != "akamai" {
 		t.Fatalf("akamai: %v", err)
 	}
-	cf := models.ProviderConfig{Kind: models.KindCDN, Type: models.ProviderCloudflare}
-	if _, err := NewCDN(ctx, cdn.FactoryOptions{Config: cf}); !providererr.Is(err, providererr.KindUnsupported) {
-		t.Errorf("cloudflare: err = %v, want unsupported", err)
+	fastly := models.ProviderConfig{Kind: models.KindCDN, Type: models.ProviderFastly}
+	if _, err := NewCDN(ctx, cdn.FactoryOptions{Config: fastly}); !providererr.Is(err, providererr.KindUnsupported) {
+		t.Errorf("fastly: err = %v, want unsupported", err)
 	}
 	if !Implemented(models.KindCDN, models.ProviderAkamai) || Implemented(models.KindCDN, models.ProviderFastly) {
 		t.Error("Implemented is wrong for CDN")
@@ -176,8 +207,7 @@ func TestNewConfigRejectsUnimplementedTypes(t *testing.T) {
 		kind, typ string
 		want      []string
 	}{
-		{"cdn", "cloudflare", []string{`"cloudflare" is not supported yet`, "supported cdn types: akamai, cloudfront"}},
-		{"cdn", "fastly", []string{`"fastly" is not supported yet`, "supported cdn types: akamai, cloudfront"}},
+		{"cdn", "fastly", []string{`"fastly" is not supported yet`, "supported cdn types: akamai, cloudflare, cloudfront"}},
 		{"storage", "gcs", []string{`"gcs" is not supported yet`, "supported storage types: azure_blob, s3"}},
 		{"storage", "r2", []string{`type "s3"`, "endpoint="}},
 		{"storage", "minio", []string{`type "s3"`, "endpoint="}},

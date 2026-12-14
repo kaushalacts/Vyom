@@ -50,8 +50,17 @@ type pairObject struct {
 // cdnFake starts a fake CDN serving traffic for host/<key> and returns the
 // provider config and secrets that point the real connector at it.
 type cdnFake struct {
-	typ   models.ProviderType
-	start func(t *testing.T, host string, objs []pairObject) (models.ProviderConfig, provider.MapResolver)
+	typ models.ProviderType
+	// source names the connector's source when it has more than one.
+	source string
+	start  func(t *testing.T, host string, objs []pairObject) (models.ProviderConfig, provider.MapResolver)
+}
+
+func (c cdnFake) name() string {
+	if c.source != "" {
+		return string(c.typ) + "-" + c.source
+	}
+	return string(c.typ)
 }
 
 // storageFake starts a fake storage service holding objs.
@@ -61,8 +70,10 @@ type storageFake struct {
 }
 
 var cdnFakes = []cdnFake{
-	{models.ProviderAkamai, startAkamai},
-	{models.ProviderCloudFront, startCloudFront},
+	{models.ProviderAkamai, "", startAkamai},
+	{models.ProviderCloudFront, "", startCloudFront},
+	{models.ProviderCloudflare, "graphql", startCloudflareGraphQL},
+	{models.ProviderCloudflare, "logpush", startCloudflareLogpush},
 }
 
 var storageFakes = []storageFake{
@@ -73,7 +84,7 @@ var storageFakes = []storageFake{
 func TestEveryCDNPairsWithEveryStorage(t *testing.T) {
 	for _, c := range cdnFakes {
 		for _, s := range storageFakes {
-			t.Run(fmt.Sprintf("%s+%s", c.typ, s.typ), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s+%s", c.name(), s.typ), func(t *testing.T) {
 				runPairing(t, c, []storageFake{s})
 			})
 		}
@@ -84,7 +95,7 @@ func TestEveryCDNPairsWithEveryStorage(t *testing.T) {
 			for i, s := range storageFakes {
 				names[i] = string(s.typ)
 			}
-			t.Run(fmt.Sprintf("%s+%s", c.typ, strings.Join(names, "+")), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s+%s", c.name(), strings.Join(names, "+")), func(t *testing.T) {
 				runPairing(t, c, storageFakes)
 			})
 		}
@@ -115,7 +126,7 @@ func runPairing(t *testing.T, c cdnFake, stores []storageFake) {
 	cdnCfg, cdnSecrets := c.start(t, host, traffic)
 	cdnP, err := provider.NewCDN(ctx, cdn.FactoryOptions{Config: cdnCfg, Resolver: cdnSecrets, UserAgent: "vyom-test"})
 	if err != nil {
-		t.Fatalf("NewCDN(%s): %v", c.typ, err)
+		t.Fatalf("NewCDN(%s): %v", c.name(), err)
 	}
 	t.Cleanup(func() { _ = cdnP.Close() })
 
@@ -278,6 +289,101 @@ func startCloudFront(t *testing.T, host string, objs []pairObject) (models.Provi
 		Options: map[string]string{
 			"bucket": s3cfg.Options["bucket"], "region": s3cfg.Options["region"], "endpoint": s3cfg.Options["endpoint"],
 			"prefix": "cf-logs/", "distribution_ids": dist,
+		},
+		Credentials: s3cfg.Credentials,
+	}, secrets
+}
+
+// --- Cloudflare GraphQL Analytics API -------------------------------------
+
+// startCloudflareGraphQL serves the traffic from a fake GraphQL Analytics
+// API. All of it falls on one day, so only the query covering that day
+// returns groups.
+func startCloudflareGraphQL(t *testing.T, host string, objs []pairObject) (models.ProviderConfig, provider.MapResolver) {
+	t.Helper()
+	// Zone IDs are not secret; this one is the example from Cloudflare's docs.
+	const zone = "023e105f4ecef8ad9ca31a8372d0c353"
+	const token = "cf-test-token"
+	when := pairWindow.Start.Add(9*24*time.Hour + 12*time.Hour)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, `{"errors":[{"message":"Authentication error"}]}`, http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Query     string `json:"query"`
+			Variables struct {
+				ZoneTag string `json:"zoneTag"`
+				Filter  struct {
+					Geq string `json:"datetime_geq"`
+					Lt  string `json:"datetime_lt"`
+				} `json:"filter"`
+			} `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Variables.ZoneTag != zone {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		var zoneData map[string]any
+		if strings.Contains(req.Query, "settings") {
+			zoneData = map[string]any{"settings": map[string]any{"httpRequestsAdaptiveGroups": map[string]any{
+				"enabled": true, "maxDuration": 86400, "maxPageSize": 10000, "notOlderThan": 0}}}
+		} else {
+			from, _ := time.Parse(time.RFC3339, req.Variables.Filter.Geq)
+			to, _ := time.Parse(time.RFC3339, req.Variables.Filter.Lt)
+			groups := []any{}
+			if !when.Before(from) && when.Before(to) {
+				for _, o := range objs {
+					groups = append(groups, map[string]any{
+						"count": o.hits, "sum": map[string]any{"edgeResponseBytes": o.bytes},
+						"dimensions": map[string]any{"clientRequestHTTPHost": host, "clientRequestPath": "/" + o.key},
+					})
+				}
+			}
+			zoneData = map[string]any{"httpRequestsAdaptiveGroups": groups}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"viewer": map[string]any{"zones": []any{zoneData}}}})
+	}))
+	t.Cleanup(srv.Close)
+	return models.ProviderConfig{
+		Kind: models.KindCDN, Type: models.ProviderCloudflare, Name: "cdn",
+		Options:     map[string]string{"zone_ids": zone, "api_url": srv.URL},
+		Credentials: models.SecretRefs{APIKeyEnv: "CF_TOKEN"},
+	}, provider.MapResolver{"CF_TOKEN": token}
+}
+
+// --- Cloudflare Logpush to an R2 or S3 bucket ------------------------------
+
+// startCloudflareLogpush writes the traffic as one Logpush batch of the
+// HTTP requests dataset, in a {DATE} folder, and serves it from the fake S3
+// service. Each URL is one request carrying all its bytes.
+func startCloudflareLogpush(t *testing.T, host string, objs []pairObject) (models.ProviderConfig, provider.MapResolver) {
+	t.Helper()
+	when := pairWindow.Start.Add(9*24*time.Hour + 12*time.Hour)
+	var log strings.Builder
+	for _, o := range objs {
+		line, _ := json.Marshal(map[string]any{
+			"EdgeStartTimestamp": when.Format(time.RFC3339), "ClientRequestHost": host,
+			"ClientRequestURI": "/" + o.key + "?v=1", "EdgeResponseBytes": o.bytes,
+		})
+		log.Write(line)
+		log.WriteByte('\n')
+	}
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = io.WriteString(zw, log.String())
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stamp := when.Format("20060102T150405Z")
+	key := "logpush/" + when.Format("20060102") + "/" + stamp + "_" + stamp + "_a1b2c3d4.log.gz"
+	s3cfg, secrets := startS3(t, []pairObject{{key: key, data: gz.Bytes()}})
+	return models.ProviderConfig{
+		Kind: models.KindCDN, Type: models.ProviderCloudflare, Name: "cdn",
+		Options: map[string]string{
+			"source": "logpush", "bucket": s3cfg.Options["bucket"], "region": s3cfg.Options["region"],
+			"endpoint": s3cfg.Options["endpoint"], "prefix": "logpush/",
 		},
 		Credentials: s3cfg.Credentials,
 	}, secrets

@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  GO_VERSION: "1.27.x"
+  GO_VERSION: "1.27.5"
   # Tools are pinned; bump them deliberately.
   STATICCHECK_VERSION: "v0.8.2"
   GOVULNCHECK_VERSION: "v1.10.0"

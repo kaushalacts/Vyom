@@ -1,4 +1,4 @@
-package cloudfront
+package logbucket
 
 import (
 	"context"
@@ -27,22 +27,22 @@ type statusCoder interface{ HTTPStatusCode() int }
 
 // classify converts an S3 SDK error into a *providererr.Error. The message is
 // built from the status and S3 error code, never from the SDK's raw text.
-func (p *Provider) classify(err error, op, key string) error {
-	safe := &redactedError{msg: p.redactor.Redact(err.Error()), cause: err}
+func (c *Client) classify(err error, op, key string) error {
+	safe := &redactedError{msg: c.redactor.Redact(err.Error()), cause: err}
 	switch {
 	case errors.Is(err, context.Canceled):
-		return providererr.New(providererr.KindCancelled, ProviderName, op, safe, providererr.WithMessage("cancelled"))
+		return providererr.New(providererr.KindCancelled, c.provider, op, safe, providererr.WithMessage("cancelled"))
 	case errors.Is(err, context.DeadlineExceeded):
-		return providererr.New(providererr.KindTimeout, ProviderName, op, safe, providererr.WithMessage("deadline exceeded"))
+		return providererr.New(providererr.KindTimeout, c.provider, op, safe, providererr.WithMessage("deadline exceeded"))
 	}
 	if strings.Contains(err.Error(), "failed to retrieve credentials") ||
 		strings.Contains(err.Error(), "failed to refresh cached credentials") {
 		msg := "no AWS credentials found; set AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, run 'aws sso login', or use an instance, task or pod role"
-		if p.settings.Profile != "" {
+		if c.settings.Profile != "" {
 			msg = fmt.Sprintf("could not get credentials for AWS profile %q; check ~/.aws/config, or run 'aws sso login --profile %s'",
-				p.settings.Profile, p.settings.Profile)
+				c.settings.Profile, c.settings.Profile)
 		}
-		return providererr.New(providererr.KindAuthentication, ProviderName, op, safe, providererr.WithMessage(msg))
+		return providererr.New(providererr.KindAuthentication, c.provider, op, safe, providererr.WithMessage(msg))
 	}
 
 	var status int
@@ -64,14 +64,14 @@ func (p *Provider) classify(err error, op, key string) error {
 		if key != "" {
 			msg += fmt.Sprintf(" for log %q", key)
 		}
-		if hint := p.hint(code, status); hint != "" {
+		if hint := c.hint(code, status); hint != "" {
 			msg += ": " + hint
 		}
 		opts := []providererr.Option{providererr.WithMessage(msg)}
 		if status != 0 {
 			opts = append(opts, providererr.WithStatus(status))
 		}
-		return providererr.New(kindFor(code, status), ProviderName, op, safe, opts...)
+		return providererr.New(kindFor(code, status), c.provider, op, safe, opts...)
 	}
 
 	var netErr net.Error
@@ -80,10 +80,10 @@ func (p *Provider) classify(err error, op, key string) error {
 		if netErr.Timeout() {
 			kind = providererr.KindTimeout
 		}
-		return providererr.New(kind, ProviderName, op, safe,
-			providererr.WithMessage("network error reaching "+p.settings.Host()+": "+safe.msg))
+		return providererr.New(kind, c.provider, op, safe,
+			providererr.WithMessage("network error reaching "+c.settings.Host()+": "+safe.msg))
 	}
-	return providererr.New(providererr.KindInternal, ProviderName, op, safe, providererr.WithMessage(safe.msg))
+	return providererr.New(providererr.KindInternal, c.provider, op, safe, providererr.WithMessage(safe.msg))
 }
 
 func kindFor(code string, status int) providererr.Kind {
@@ -103,8 +103,8 @@ func kindFor(code string, status int) providererr.Kind {
 	return providererr.KindFromStatus(status)
 }
 
-func (p *Provider) hint(code string, status int) string {
-	s := p.settings
+func (c *Client) hint(code string, status int) string {
+	s := c.settings
 	switch code {
 	case "NoSuchBucket":
 		return fmt.Sprintf("log bucket %q does not exist", s.Bucket)

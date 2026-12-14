@@ -28,6 +28,7 @@ much would optimizing them save?* This page records what is built and what comes
 | — | Releases publish the Helm chart to `oci://ghcr.io/kaushalacts/charts/vyom` | #24 |
 | — | Release `v0.3.0`: binaries, image and the first published Helm chart | — |
 | M13 | Amazon CloudFront connector: per-URL requests and bytes from standard logs in S3 | #26 |
+| M14 | Cloudflare connector: GraphQL Analytics API, or Logpush HTTP request logs in R2/S3 | #27 |
 
 ## Next
 
@@ -36,11 +37,10 @@ before the next one starts.
 
 | # | Step | Status |
 |---|---|---|
-| 1 | Validation with real accounts (below) | **Blocked:** needs Akamai or CloudFront, and Azure or S3 credentials. Deferred, not dropped |
-| 2 | Cloudflare connector | **Next** |
-| 3 | Fastly connector | Planned |
-| 4 | Google Cloud Storage connector | Planned |
-| 5 | CloudFront real-time logs (Kinesis) as a second source | Planned |
+| 1 | Validation with real accounts (below) | **Blocked:** needs Akamai, CloudFront or Cloudflare, and Azure or S3 credentials. Deferred, not dropped |
+| 2 | Fastly connector | **Next** |
+| 3 | Google Cloud Storage connector | Planned |
+| 4 | CloudFront real-time logs (Kinesis) as a second source | Planned |
 
 Each new CDN connector implements `cdn.Provider`, is tested against a fake built from the
 provider's documentation, joins `cdnFakes` in `internal/scan/pairing_test.go` (so it pairs with
@@ -55,6 +55,8 @@ container or S3 bucket (a scan and an optimize dry run, which write nothing). In
 
 - the Akamai URL reports' field names and value formats, which the documentation shows only in
   part;
+- the Cloudflare GraphQL dataset limits and per-path fields on each plan, and the Logpush
+  file names and timestamp formats of a real job;
 - how real CDN paths map to blob keys, and how much traffic correlation matches;
 - calibration with real images instead of synthetic ones.
 
@@ -71,6 +73,8 @@ container or S3 bucket (a scan and an optimize dry run, which write nothing). In
   Larger windows are marked partial.
 - CloudFront traffic comes from standard logs, delivered up to an hour late; logs partitioned
   into folders by standard logging v2, and JSON or Parquet logs, are not read yet.
+- Cloudflare GraphQL figures are estimates from sampled data, and how far back they go depends
+  on the plan; Logpush (exact counts) needs an Enterprise plan.
 - Optimized copies drop EXIF and ICC metadata.
 - The image optimizer handles JPEG, PNG and WebP input.
 

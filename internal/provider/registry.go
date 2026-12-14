@@ -14,6 +14,7 @@ import (
 
 	"github.com/kaushalacts/vyom/internal/cdn"
 	"github.com/kaushalacts/vyom/internal/cdn/akamai"
+	"github.com/kaushalacts/vyom/internal/cdn/cloudflare"
 	"github.com/kaushalacts/vyom/internal/cdn/cloudfront"
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/storage"
@@ -32,6 +33,7 @@ var storageFactories = map[models.ProviderType]storage.Factory{
 var cdnFactories = map[models.ProviderType]cdn.Factory{
 	models.ProviderAkamai:     akamai.New,
 	models.ProviderCloudFront: cloudfront.New,
+	models.ProviderCloudflare: cloudflare.New,
 }
 
 // Implemented reports whether cfg's kind and type have a connector in this
@@ -192,14 +194,17 @@ func Validate(cfg models.ProviderConfig) error {
 	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderCloudFront:
 		_, err := cloudfront.ParseSettings(cfg)
 		return err
+	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderCloudflare:
+		_, err := cloudflare.ParseSettings(cfg)
+		return err
 	}
 	return nil
 }
 
 // RequiredSecrets returns the environment variables a provider will read.
 // noneNeeded is true when the provider authenticates without any secret
-// reference (Azure with Microsoft Entra ID, S3 and CloudFront with the AWS
-// default credential chain). The settings must be valid.
+// reference (Azure with Microsoft Entra ID; S3, CloudFront and Cloudflare
+// Logpush with the AWS default credential chain). The settings must be valid.
 func RequiredSecrets(cfg models.ProviderConfig) (names []string, noneNeeded bool, err error) {
 	switch {
 	case cfg.Kind == models.KindStorage && cfg.Type == models.ProviderAzureBlob:
@@ -230,6 +235,13 @@ func RequiredSecrets(cfg models.ProviderConfig) (names []string, noneNeeded bool
 		return s.RequiredEnv(), false, nil
 	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderCloudFront:
 		s, err := cloudfront.ParseSettings(cfg)
+		if err != nil {
+			return nil, false, err
+		}
+		names := s.RequiredEnv()
+		return names, len(names) == 0, nil
+	case cfg.Kind == models.KindCDN && cfg.Type == models.ProviderCloudflare:
+		s, err := cloudflare.ParseSettings(cfg)
 		if err != nil {
 			return nil, false, err
 		}

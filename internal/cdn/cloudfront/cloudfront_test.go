@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kaushalacts/vyom/internal/cdn"
+	"github.com/kaushalacts/vyom/internal/cdn/logbucket/logbuckettest"
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/pkg/models"
 )
@@ -24,10 +25,10 @@ const (
 	cfA   = "d111111abcdef8.cloudfront.net"
 )
 
-func newTestProvider(t *testing.T, f *fakeS3, opts map[string]string) *Provider {
+func newTestProvider(t *testing.T, f *logbuckettest.S3, opts map[string]string) *Provider {
 	t.Helper()
 	o := map[string]string{
-		"bucket": fakeBucket, "region": "us-east-1", "endpoint": f.srv.URL,
+		"bucket": logbuckettest.Bucket, "region": "us-east-1", "endpoint": f.URL(),
 		"prefix": "cf/", "distribution_ids": distA,
 	}
 	for k, v := range opts {
@@ -38,7 +39,7 @@ func newTestProvider(t *testing.T, f *fakeS3, opts map[string]string) *Provider 
 			Kind: models.KindCDN, Type: models.ProviderCloudFront, Name: "cf", Options: o,
 			Credentials: models.SecretRefs{AccessKeyIDEnv: "CF_ID", SecretAccessKeyEnv: "CF_SECRET"},
 		},
-		Resolver:  mapResolver{"CF_ID": fakeKeyID, "CF_SECRET": fakeSecretKey},
+		Resolver:  mapResolver{"CF_ID": logbuckettest.KeyID, "CF_SECRET": logbuckettest.SecretKey},
 		UserAgent: "vyom-test",
 	})
 	if err != nil {
@@ -65,31 +66,31 @@ func byURL(recs []models.TrafficRecord) map[string]models.TrafficRecord {
 }
 
 func TestFetchTrafficAddsUpLogsPerURL(t *testing.T) {
-	f := newFakeS3(t)
+	f := logbuckettest.New(t)
 	// Hour 00 of the window, in two files.
-	f.put("cf/"+distA+".2026-11-02-00.aaaa1111.gz", gz(t, legacyLog(
+	f.Put("cf/"+distA+".2026-11-02-00.aaaa1111.gz", gz(t, legacyLog(
 		hit{when: at(2, 0, 5), host: cfA, hostHeader: "img.shop.example", stem: "/a/hero.jpg", query: "w=200", bytes: 1000, ctype: "image/jpeg"},
 		hit{when: at(2, 0, 6), host: cfA, hostHeader: "img.shop.example", stem: "/a/hero.jpg", bytes: 500},
 	)))
-	f.put("cf/"+distA+".2026-11-02-00.bbbb2222.gz", gz(t, legacyLog(
+	f.Put("cf/"+distA+".2026-11-02-00.bbbb2222.gz", gz(t, legacyLog(
 		// No viewer host: falls back to the distribution domain.
 		hit{when: at(2, 0, 30), host: cfA, stem: "/b/logo.png", bytes: 42},
 	)))
 	// Plain (not gzipped) file, last hour of the window.
-	f.put("cf/"+distA+".2026-11-02-23.cccc3333", legacyLog(
+	f.Put("cf/"+distA+".2026-11-02-23.cccc3333", legacyLog(
 		hit{when: at(2, 23, 59), host: cfA, hostHeader: "IMG.shop.example", stem: "/a/hero.jpg", bytes: 7},
 	))
 	// The hour before the window: its file can still hold a request from
 	// inside the window.
-	f.put("cf/"+distA+".2026-11-01-23.dddd4444.gz", gz(t, legacyLog(
+	f.Put("cf/"+distA+".2026-11-01-23.dddd4444.gz", gz(t, legacyLog(
 		hit{when: at(1, 23, 59), host: cfA, hostHeader: "img.shop.example", stem: "/a/hero.jpg", bytes: 999999},
 		hit{when: at(2, 0, 0), host: cfA, hostHeader: "img.shop.example", stem: "/a/hero.jpg", bytes: 3},
 	)))
 	// Outside the window, and another distribution not configured.
-	f.put("cf/"+distA+".2026-11-03-05.eeee5555.gz", gz(t, legacyLog(
+	f.Put("cf/"+distA+".2026-11-03-05.eeee5555.gz", gz(t, legacyLog(
 		hit{when: at(3, 5, 0), host: cfA, stem: "/a/hero.jpg", bytes: 1 << 30},
 	)))
-	f.put("cf/"+distB+".2026-11-02-10.ffff6666.gz", gz(t, legacyLog(
+	f.Put("cf/"+distB+".2026-11-02-10.ffff6666.gz", gz(t, legacyLog(
 		hit{when: at(2, 10, 0), host: cfA, stem: "/other.jpg", bytes: 1},
 	)))
 
@@ -122,7 +123,7 @@ func TestFetchTrafficAddsUpLogsPerURL(t *testing.T) {
 
 	// One listing per day touched (the day before, for its last hour, and
 	// the window's day), never per hour and never for distB.
-	for _, prefix := range f.listed() {
+	for _, prefix := range f.Listed() {
 		if !strings.HasPrefix(prefix, "cf/"+distA+".2026-11-0") {
 			t.Errorf("unexpected listing prefix %q", prefix)
 		}
@@ -130,8 +131,8 @@ func TestFetchTrafficAddsUpLogsPerURL(t *testing.T) {
 }
 
 func TestFetchTrafficPublicBaseURL(t *testing.T) {
-	f := newFakeS3(t)
-	f.put("cf/"+distA+".2026-11-02-12.aaaa.gz", gz(t, legacyLog(
+	f := logbuckettest.New(t)
+	f.Put("cf/"+distA+".2026-11-02-12.aaaa.gz", gz(t, legacyLog(
 		hit{when: at(2, 12, 0), host: cfA, hostHeader: "img.shop.example", stem: "/x.webp", bytes: 10},
 	)))
 	p := newTestProvider(t, f, map[string]string{"public_base_url": "https://media.example.com/cdn/"})
@@ -145,9 +146,9 @@ func TestFetchTrafficPublicBaseURL(t *testing.T) {
 }
 
 func TestFetchTrafficSeveralDistributions(t *testing.T) {
-	f := newFakeS3(t)
-	f.put("cf/"+distA+".2026-11-02-01.a.gz", gz(t, legacyLog(hit{when: at(2, 1, 0), host: cfA, hostHeader: "a.example", stem: "/1.jpg", bytes: 1})))
-	f.put("cf/"+distB+".2026-11-02-02.b.gz", gz(t, legacyLog(hit{when: at(2, 2, 0), host: cfA, hostHeader: "b.example", stem: "/2.jpg", bytes: 2})))
+	f := logbuckettest.New(t)
+	f.Put("cf/"+distA+".2026-11-02-01.a.gz", gz(t, legacyLog(hit{when: at(2, 1, 0), host: cfA, hostHeader: "a.example", stem: "/1.jpg", bytes: 1})))
+	f.Put("cf/"+distB+".2026-11-02-02.b.gz", gz(t, legacyLog(hit{when: at(2, 2, 0), host: cfA, hostHeader: "b.example", stem: "/2.jpg", bytes: 2})))
 	p := newTestProvider(t, f, map[string]string{"distribution_ids": distA + ", " + distB, "concurrency": "1"})
 	recs, err := p.FetchTraffic(context.Background(), winStart, winEnd)
 	if err != nil {
@@ -159,9 +160,9 @@ func TestFetchTrafficSeveralDistributions(t *testing.T) {
 }
 
 func TestFetchTrafficReturnsPartialOnUnreadableFile(t *testing.T) {
-	f := newFakeS3(t)
-	f.put("cf/"+distA+".2026-11-02-03.good.gz", gz(t, legacyLog(hit{when: at(2, 3, 0), host: cfA, stem: "/ok.jpg", bytes: 5})))
-	f.put("cf/"+distA+".2026-11-02-04.bad.gz", append([]byte{0x1f, 0x8b}, "not gzip at all"...))
+	f := logbuckettest.New(t)
+	f.Put("cf/"+distA+".2026-11-02-03.good.gz", gz(t, legacyLog(hit{when: at(2, 3, 0), host: cfA, stem: "/ok.jpg", bytes: 5})))
+	f.Put("cf/"+distA+".2026-11-02-04.bad.gz", append([]byte{0x1f, 0x8b}, "not gzip at all"...))
 	p := newTestProvider(t, f, nil)
 	recs, err := p.FetchTraffic(context.Background(), winStart, winEnd)
 	if !providererr.Is(err, providererr.KindPagination) {
@@ -176,9 +177,9 @@ func TestFetchTrafficReturnsPartialOnUnreadableFile(t *testing.T) {
 }
 
 func TestFetchTrafficAccessDenied(t *testing.T) {
-	f := newFakeS3(t)
-	f.put("cf/"+distA+".2026-11-02-03.a.gz", gz(t, legacyLog(hit{when: at(2, 3, 0), host: cfA, stem: "/ok.jpg", bytes: 5})))
-	f.denyGet = true
+	f := logbuckettest.New(t)
+	f.Put("cf/"+distA+".2026-11-02-03.a.gz", gz(t, legacyLog(hit{when: at(2, 3, 0), host: cfA, stem: "/ok.jpg", bytes: 5})))
+	f.DenyGet = true
 	p := newTestProvider(t, f, nil)
 	_, err := p.FetchTraffic(context.Background(), winStart, winEnd)
 	if !providererr.Is(err, providererr.KindAuthorization) {
@@ -187,21 +188,21 @@ func TestFetchTrafficAccessDenied(t *testing.T) {
 	if !strings.Contains(err.Error(), "s3:GetObject") {
 		t.Errorf("message %q has no permission hint", err.Error())
 	}
-	if strings.Contains(err.Error(), fakeSecretKey) {
+	if strings.Contains(err.Error(), logbuckettest.SecretKey) {
 		t.Error("error leaks the secret key")
 	}
 }
 
 func TestFetchTrafficBadWindow(t *testing.T) {
-	p := newTestProvider(t, newFakeS3(t), nil)
+	p := newTestProvider(t, logbuckettest.New(t), nil)
 	if _, err := p.FetchTraffic(context.Background(), winEnd, winStart); !providererr.Is(err, providererr.KindConfiguration) {
 		t.Fatalf("err = %v, want configuration", err)
 	}
 }
 
 func TestFetchTrafficCancelled(t *testing.T) {
-	f := newFakeS3(t)
-	f.put("cf/"+distA+".2026-11-02-03.a.gz", gz(t, legacyLog(hit{when: at(2, 3, 0), host: cfA, stem: "/ok.jpg", bytes: 5})))
+	f := logbuckettest.New(t)
+	f.Put("cf/"+distA+".2026-11-02-03.a.gz", gz(t, legacyLog(hit{when: at(2, 3, 0), host: cfA, stem: "/ok.jpg", bytes: 5})))
 	p := newTestProvider(t, f, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -211,30 +212,30 @@ func TestFetchTrafficCancelled(t *testing.T) {
 }
 
 func TestPing(t *testing.T) {
-	f := newFakeS3(t)
+	f := logbuckettest.New(t)
 	p := newTestProvider(t, f, nil)
 	if err := p.Ping(context.Background()); !providererr.Is(err, providererr.KindNotFound) {
 		t.Fatalf("Ping with no logs: err = %v, want not found", err)
 	} else if !strings.Contains(err.Error(), "standard logging") {
 		t.Errorf("message %q does not explain what to check", err.Error())
 	}
-	f.put("cf/"+distA+".2026-11-02-03.a.gz", gz(t, legacyLog()))
+	f.Put("cf/"+distA+".2026-11-02-03.a.gz", gz(t, legacyLog()))
 	if err := p.Ping(context.Background()); err != nil {
 		t.Fatalf("Ping: %v", err)
 	}
 }
 
 func TestPingBadKey(t *testing.T) {
-	f := newFakeS3(t)
+	f := logbuckettest.New(t)
 	p, err := New(context.Background(), cdn.FactoryOptions{
 		Config: models.ProviderConfig{
 			Kind: models.KindCDN, Type: models.ProviderCloudFront, Name: "cf",
 			Options: map[string]string{
-				"bucket": fakeBucket, "region": "us-east-1", "endpoint": f.srv.URL, "distribution_ids": distA,
+				"bucket": logbuckettest.Bucket, "region": "us-east-1", "endpoint": f.URL(), "distribution_ids": distA,
 			},
 			Credentials: models.SecretRefs{AccessKeyIDEnv: "CF_ID", SecretAccessKeyEnv: "CF_SECRET"},
 		},
-		Resolver: mapResolver{"CF_ID": "AKIAWRONGWRONGWRONG1", "CF_SECRET": fakeSecretKey},
+		Resolver: mapResolver{"CF_ID": "AKIAWRONGWRONGWRONG1", "CF_SECRET": logbuckettest.SecretKey},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -252,10 +253,10 @@ func TestNewMissingSecret(t *testing.T) {
 	_, err := New(context.Background(), cdn.FactoryOptions{
 		Config: models.ProviderConfig{
 			Kind: models.KindCDN, Type: models.ProviderCloudFront, Name: "cf",
-			Options:     map[string]string{"bucket": fakeBucket, "region": "us-east-1", "distribution_ids": distA},
+			Options:     map[string]string{"bucket": logbuckettest.Bucket, "region": "us-east-1", "distribution_ids": distA},
 			Credentials: models.SecretRefs{AccessKeyIDEnv: "CF_ID", SecretAccessKeyEnv: "CF_SECRET"},
 		},
-		Resolver: mapResolver{"CF_ID": fakeKeyID},
+		Resolver: mapResolver{"CF_ID": logbuckettest.KeyID},
 	})
 	if !providererr.Is(err, providererr.KindConfiguration) || !strings.Contains(err.Error(), "CF_SECRET") {
 		t.Fatalf("err = %v, want a configuration error naming CF_SECRET", err)
@@ -263,7 +264,7 @@ func TestNewMissingSecret(t *testing.T) {
 }
 
 func TestCapabilities(t *testing.T) {
-	p := newTestProvider(t, newFakeS3(t), nil)
+	p := newTestProvider(t, logbuckettest.New(t), nil)
 	if !cdn.Supports(p, cdn.CapabilityURLDetail) || p.Granularity() != cdn.GranularityHourly {
 		t.Errorf("capabilities = %v, granularity = %s", p.Capabilities(), p.Granularity())
 	}
