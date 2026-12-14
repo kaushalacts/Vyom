@@ -2,12 +2,13 @@ package cloudfront
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kaushalacts/vyom/internal/cdn/logbucket"
 )
 
 // Field names used from a standard log. CloudFront writes them in a
@@ -91,7 +92,7 @@ type parseStats struct {
 }
 
 // errMalformedLog marks a file that is not a CloudFront standard log.
-var errMalformedLog = errors.New("not a CloudFront standard log")
+var errMalformedLog = fmt.Errorf("%w: not a CloudFront standard log", logbucket.ErrMalformedLog)
 
 // parseLog reads one standard log, tab-separated with "#" header lines, and
 // calls fn for every request line. needHost is false when public_base_url

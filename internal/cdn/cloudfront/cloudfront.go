@@ -23,10 +23,7 @@
 package cloudfront
 
 import (
-	"bufio"
-	"compress/gzip"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -35,12 +32,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
-
 	"github.com/kaushalacts/vyom/internal/cdn"
+	"github.com/kaushalacts/vyom/internal/cdn/logbucket"
 	"github.com/kaushalacts/vyom/internal/providererr"
 	"github.com/kaushalacts/vyom/internal/transport"
 	"github.com/kaushalacts/vyom/pkg/models"
@@ -61,8 +54,7 @@ const (
 // Provider reads CloudFront standard logs from S3.
 type Provider struct {
 	settings Settings
-	client   *s3.Client
-	redactor *providererr.Redactor
+	bucket   *logbucket.Client
 	log      transport.Logger
 	now      func() time.Time
 }
@@ -80,92 +72,16 @@ func New(ctx context.Context, opts cdn.FactoryOptions) (cdn.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	if opts.Resolver == nil {
-		return nil, providererr.Internal(ProviderName, "New", fmt.Errorf("nil SecretResolver"))
+	bucket, err := logbucket.New(ctx, ProviderName, s.Settings, opts)
+	if err != nil {
+		return nil, err
 	}
-	p := &Provider{settings: s, log: opts.Log, now: time.Now}
+	s.Settings = bucket.Settings()
+	p := &Provider{settings: s, bucket: bucket, log: opts.Log, now: time.Now}
 	if p.log == nil {
 		p.log = transport.NopLogger()
 	}
-
-	var cfg aws.Config
-	switch s.Auth {
-	case AuthStatic:
-		id, err := secret(opts.Resolver, "access_key_id_env", s.AccessKeyIDEnv)
-		if err != nil {
-			return nil, err
-		}
-		key, err := secret(opts.Resolver, "secret_access_key_env", s.SecretAccessKeyEnv)
-		if err != nil {
-			return nil, err
-		}
-		var token string
-		if s.SessionTokenEnv != "" {
-			if token, err = secret(opts.Resolver, "session_token_env", s.SessionTokenEnv); err != nil {
-				return nil, err
-			}
-		}
-		p.redactor = providererr.NewRedactor(key, token)
-		// Built by hand so AWS_* variables and ~/.aws files on the host do
-		// not leak into a provider configured with static keys.
-		cfg = aws.Config{
-			Region:      s.Region,
-			Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(id, key, token)),
-		}
-	case AuthDefault:
-		var loadOpts []func(*config.LoadOptions) error
-		if s.Region != "" {
-			loadOpts = append(loadOpts, config.WithRegion(s.Region))
-		}
-		if s.Profile != "" {
-			loadOpts = append(loadOpts, config.WithSharedConfigProfile(s.Profile))
-		}
-		cfg, err = config.LoadDefaultConfig(ctx, loadOpts...)
-		if err != nil {
-			return nil, providererr.Configuration(ProviderName, "New",
-				"could not load the AWS configuration: "+providererr.Redact(err.Error()))
-		}
-		p.redactor = providererr.NewRedactor()
-		if cfg.Region == "" {
-			return nil, providererr.Configuration(ProviderName, "New",
-				fmt.Sprintf("no region: set option %q to the log bucket's region, or AWS_REGION, or a region in the AWS profile", OptRegion))
-		}
-		p.settings.Region = cfg.Region
-	default:
-		return nil, providererr.Internal(ProviderName, "New", fmt.Errorf("unhandled auth mode %q", s.Auth))
-	}
-
-	cfg.AppID = applicationID(opts.UserAgent)
-	if opts.HTTPClient != nil {
-		cfg.HTTPClient = opts.HTTPClient
-	}
-	p.client = s3.NewFromConfig(cfg, func(o *s3.Options) {
-		o.UsePathStyle = s.PathStyle
-		if s.Endpoint != nil {
-			o.BaseEndpoint = aws.String(s.Endpoint.String())
-			o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
-			o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
-		}
-	})
 	return p, nil
-}
-
-func secret(r cdn.SecretResolver, ref, envName string) (string, error) {
-	v, ok := r.Lookup(envName)
-	if !ok || strings.TrimSpace(v) == "" {
-		return "", providererr.Configuration(ProviderName, "New",
-			fmt.Sprintf("environment variable %s (credential %s) is not set", envName, ref))
-	}
-	return strings.TrimSpace(v), nil
-}
-
-// applicationID derives the SDK's app ID, which goes into the User-Agent.
-func applicationID(userAgent string) string {
-	id := strings.Fields(userAgent + " vyom")[0]
-	if len(id) > 50 {
-		id = id[:50]
-	}
-	return id
 }
 
 // Name implements cdn.Provider.
@@ -190,13 +106,11 @@ func (p *Provider) Granularity() cdn.Granularity { return cdn.GranularityHourly 
 func (p *Provider) Ping(ctx context.Context) error {
 	for _, id := range p.settings.DistributionIDs {
 		prefix := p.settings.Prefix + id + "."
-		out, err := p.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
-			Bucket: aws.String(p.settings.Bucket), Prefix: aws.String(prefix), MaxKeys: aws.Int32(1),
-		})
+		found, err := p.bucket.Any(ctx, prefix)
 		if err != nil {
-			return p.classify(err, "Ping", "")
+			return err
 		}
-		if len(out.Contents) == 0 {
+		if !found {
 			return providererr.New(providererr.KindNotFound, ProviderName, "Ping", nil, providererr.WithMessage(fmt.Sprintf(
 				"no CloudFront logs under s3://%s/%s: check that standard logging is on for distribution %s, "+
 					"with this bucket and prefix (logs arrive up to an hour after the first request)",
@@ -226,58 +140,25 @@ func (p *Provider) FetchTraffic(ctx context.Context, start, end time.Time) ([]mo
 
 	agg := newAggregator(p.settings, w)
 	var (
-		mu       sync.Mutex
-		firstErr error
-		bad      []string
-		skipped  int
+		mu      sync.Mutex
+		skipped int
 	)
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	jobs := make(chan string)
-	var wg sync.WaitGroup
-	for range min(p.settings.Concurrency, max(len(files), 1)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for key := range jobs {
-				part, st, err := p.readFile(ctx, key, agg)
-				mu.Lock()
-				switch {
-				case err == nil:
-					agg.merge(part)
-					skipped += st.skipped
-				case errors.Is(err, errMalformedLog):
-					bad = append(bad, key)
-					p.log.Warn("skipping unreadable cloudfront log", "key", key, "error", err.Error())
-				case providererr.Is(err, providererr.KindNotFound):
-					// Deleted (by a lifecycle rule) since it was listed.
-					p.log.Warn("cloudfront log disappeared before it was read", "key", key)
-				default:
-					if firstErr == nil {
-						firstErr = err
-						cancel()
-					}
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-feed:
-	for _, key := range files {
-		select {
-		case jobs <- key:
-		case <-ctx.Done():
-			break feed
+	bad, err := p.bucket.ReadAll(ctx, files, p.settings.Concurrency, func(_ string, r io.Reader) error {
+		// Each file goes into a fresh partial aggregate, so a file that
+		// fails half way contributes nothing.
+		part := map[string]*models.TrafficRecord{}
+		st, err := parseLog(r, p.settings.PublicBaseURL == nil, func(e logEntry) { agg.add(part, e) })
+		if err != nil {
+			return err
 		}
-	}
-	close(jobs)
-	wg.Wait()
-
-	if firstErr != nil {
-		return nil, firstErr
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, providererr.Wrap(err, ProviderName, op, providererr.KindCancelled)
+		mu.Lock()
+		defer mu.Unlock()
+		agg.merge(part)
+		skipped += st.skipped
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if skipped > 0 {
 		p.log.Warn("skipped unreadable cloudfront log lines", "lines", skipped)
@@ -304,25 +185,18 @@ func (p *Provider) listFiles(ctx context.Context, w models.TimeWindow) ([]string
 	for _, id := range p.settings.DistributionIDs {
 		for day := first.Truncate(24 * time.Hour); !day.After(last); day = day.Add(24 * time.Hour) {
 			prefix := p.settings.Prefix + id + "." + day.Format("2006-01-02") + "-"
-			pager := s3.NewListObjectsV2Paginator(p.client, &s3.ListObjectsV2Input{
-				Bucket: aws.String(p.settings.Bucket), Prefix: aws.String(prefix),
+			err := p.bucket.List(ctx, prefix, func(key string) {
+				rest, found := strings.CutPrefix(key, prefix)
+				if !found {
+					return
+				}
+				hour, ok := fileHour(day, rest)
+				if ok && !hour.Before(first) && !hour.After(last) {
+					files = append(files, key)
+				}
 			})
-			for pager.HasMorePages() {
-				page, err := pager.NextPage(ctx)
-				if err != nil {
-					return nil, p.classify(err, "ListLogs", "")
-				}
-				for _, o := range page.Contents {
-					key := aws.ToString(o.Key)
-					rest, found := strings.CutPrefix(key, prefix)
-					if !found {
-						continue
-					}
-					hour, ok := fileHour(day, rest)
-					if ok && !hour.Before(first) && !hour.After(last) {
-						files = append(files, key)
-					}
-				}
+			if err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -340,36 +214,6 @@ func fileHour(day time.Time, rest string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return day.Add(time.Duration(h) * time.Hour), true
-}
-
-// readFile reads one log into a fresh partial aggregate, so a file that
-// fails half way contributes nothing.
-func (p *Provider) readFile(ctx context.Context, key string, agg *aggregator) (map[string]*models.TrafficRecord, parseStats, error) {
-	out, err := p.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(p.settings.Bucket), Key: aws.String(key)})
-	if err != nil {
-		return nil, parseStats{}, p.classify(err, "GetLog", key)
-	}
-	defer out.Body.Close()
-
-	body := bufio.NewReader(out.Body)
-	var r io.Reader = body
-	if magic, _ := body.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
-		gz, err := gzip.NewReader(body)
-		if err != nil {
-			return nil, parseStats{}, fmt.Errorf("%w: %v", errMalformedLog, err)
-		}
-		defer gz.Close()
-		r = gz
-	}
-	part := map[string]*models.TrafficRecord{}
-	st, err := parseLog(r, p.settings.PublicBaseURL == nil, func(e logEntry) { agg.add(part, e) })
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, st, providererr.Wrap(ctx.Err(), ProviderName, "GetLog", providererr.KindCancelled)
-		}
-		return nil, st, err
-	}
-	return part, st, nil
 }
 
 // aggregator adds log entries up per URL.
