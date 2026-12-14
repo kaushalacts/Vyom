@@ -301,7 +301,9 @@ func startCloudFront(t *testing.T, host string, objs []pairObject) (models.Provi
 // returns groups.
 func startCloudflareGraphQL(t *testing.T, host string, objs []pairObject) (models.ProviderConfig, provider.MapResolver) {
 	t.Helper()
-	const zone, token = "023e105f4ecef8ad9ca31a8372d0c353", "cf-test-token"
+	// Zone IDs are not secret; this one is the example from Cloudflare's docs.
+	const zone = "023e105f4ecef8ad9ca31a8372d0c353"
+	const token = "cf-test-token"
 	when := pairWindow.Start.Add(9*24*time.Hour + 12*time.Hour)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+token {
