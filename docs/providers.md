@@ -4,7 +4,7 @@ Vyom pairs one CDN with one or more storage providers, in any combination.
 
 | Kind | Supported types | Planned |
 |---|---|---|
-| CDN | `akamai`, `cloudfront` | Cloudflare, Fastly |
+| CDN | `akamai`, `cloudfront`, `cloudflare` | Fastly |
 | Storage | `azure_blob`, `s3` (also Cloudflare R2 and MinIO, through `endpoint`) | Google Cloud Storage |
 
 `vyom provider add` refuses a type without a connector and lists the supported ones; `r2` and
@@ -208,3 +208,96 @@ another hostname.
 - A scan reads every log file in its window. On a busy distribution that is many files, so a
   long window takes a while; raise `concurrency` to read more files at once.
 - A log file that cannot be read is skipped and the scan is marked partial.
+
+## Cloudflare
+
+Vyom reads Cloudflare traffic per URL from one of two sources, set with `source`:
+
+- **`graphql`** (default): the [GraphQL Analytics API](https://developers.cloudflare.com/analytics/graphql-api/),
+  dataset `httpRequestsAdaptiveGroups`, grouped by hostname and path. It needs one read-only
+  API token and works on any plan that has the dataset. The figures are Cloudflare's estimates
+  from sampled data, which is enough to rank the heaviest assets.
+- **`logpush`**: HTTP request logs that a [Logpush](https://developers.cloudflare.com/logs/) job
+  delivers to an R2 or S3 bucket. Counts are exact, but Logpush of the HTTP requests dataset
+  needs an Enterprise plan.
+
+Either way, each URL is `https://<hostname><path>`. The query string is ignored, so every
+variant of an image adds up to one URL. Set `public_base_url` when your storage knows the
+images under another hostname.
+
+### GraphQL Analytics API
+
+**Prerequisites**
+- An API token (*My Profile → API Tokens → Create Token*) with **Zone → Analytics → Read** on
+  the zones to scan. Vyom reads it from the environment variable named by `api_key_env`.
+- Each zone's ID, shown on the zone's *Overview* page.
+
+| Option | Required | Meaning |
+|---|---|---|
+| `zone_ids` | yes | Comma-separated zone IDs (32 hex digits) |
+| `public_base_url` | no | Replaces scheme and host in every URL, e.g. `https://img.example.com` |
+| `url_scheme` | no | Scheme of the URLs, `https` (default) or `http` |
+| `api_url` | no | GraphQL endpoint override, for testing against a local fake |
+
+```bash
+export VYOM_CF_TOKEN=...
+./vyom provider add cdn cloudflare --name prod \
+  --option zone_ids=023e105f4ecef8ad9ca31a8372d0c353 \
+  --credential api_key_env=VYOM_CF_TOKEN
+./vyom provider traffic <provider-id> --from 2026-11-01 --to 2026-11-08
+```
+
+**Limits to know**
+- Each zone's plan sets how far back data goes, how long a stretch one query can cover, and
+  how many URLs one query returns. Vyom reads these limits from the API and queries the window
+  in chunks that fit them. A window older than the plan allows is refused with the date it can
+  start from.
+- A query returns the URLs that served the most bytes, up to the plan's page size (10,000 at
+  most). When a chunk fills a page, Vyom splits it in two and asks again, down to 15 minutes.
+  If 15 minutes still fill a page, the heaviest URLs are kept and the scan is marked partial.
+- Only requests from visitors are counted (`requestSource` = `eyeball`), not Cloudflare's
+  own, such as Worker subrequests.
+- The API allows 300 queries per 5 minutes; Vyom retries 429 and 5xx responses with backoff.
+
+### Logpush to R2 or S3
+
+**Prerequisites**
+- A Logpush job for the **HTTP requests** dataset, delivering to an R2 or S3 bucket, with at
+  least the fields `EdgeStartTimestamp`, `EdgeResponseBytes`, `ClientRequestHost` and
+  `ClientRequestURI` (or `ClientRequestPath`). `EdgeResponseContentType` is used when present.
+  Any timestamp format works.
+- A destination path that ends in `{DATE}` (the default layout), so that Vyom lists only the
+  days of the scan window. With a flat path, set `date_folders=false`.
+- Read access to the bucket: an R2 API token with *Object Read* (it gives an access key ID and
+  secret), or, for S3, `s3:ListBucket` and `s3:GetObject`.
+
+| Option | Required | Meaning |
+|---|---|---|
+| `source` | yes | `logpush` |
+| `bucket` | yes | The bucket Logpush delivers to |
+| `r2_account_id` | for R2 | Your Cloudflare account ID; sets the R2 endpoint and region `auto` |
+| `prefix` | no | The destination path before `{DATE}`, used literally (include the trailing `/`) |
+| `date_folders` | no | `true` (default) when the path ends in `{DATE}`, `false` for a flat path |
+| `region` | for S3 with static keys | The bucket's region |
+| `public_base_url`, `url_scheme` | no | As for the GraphQL source |
+| `auth`, `profile` | no | As for the `s3` storage connector |
+| `concurrency` | no | Log files read at once, 1–64 (default 8) |
+| `endpoint`, `path_style` | no | Another S3-compatible service, or a local one for testing |
+
+```bash
+# Logpush destination: r2://cf-logs/http_requests/{DATE}
+export VYOM_R2_KEY_ID=... VYOM_R2_SECRET=...
+./vyom provider add cdn cloudflare --name prod \
+  --option source=logpush --option bucket=cf-logs --option prefix=http_requests/ \
+  --option r2_account_id=<account ID> \
+  --credential access_key_id_env=VYOM_R2_KEY_ID --credential secret_access_key_env=VYOM_R2_SECRET
+```
+
+**Limits to know**
+- Logpush delivers batches a few minutes after the requests, so the last minutes of a window
+  that ends now may be incomplete.
+- Data is kept as long as the bucket keeps it.
+- A scan reads every log file in its window; raise `concurrency` to read more files at once.
+- Worker subrequests (`WorkerSubrequest` = true) are not counted. A file that cannot be read,
+  or whose lines lack a required field, is skipped and the scan is marked partial; the
+  message names the field to add to the job.
